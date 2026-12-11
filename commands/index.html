@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chat Commands</title>
+    <!-- Hand-maintained list of the chat commands. Keep it in step with the bot:
+         see Scripts\Docs\Chatbot.md, "Public command list". Every word here is
+         approved by the owner before it is published. -->
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+            background: #1a1a1a; color: #e0e0e0; padding: 20px 16px 40px; line-height: 1.4;
+        }
+        a { color: #4a9eff; text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .crumbs { font-size: 14px; color: #888; margin-bottom: 14px; }
+        .crumbs a { color: #888; }
+        .crumbs a:hover { color: #fff; text-decoration: none; }
+        .crumbs .sep { margin: 0 6px; }
+        h1 { color: #fff; margin-bottom: 10px; }
+        .intro { color: #aaa; margin-bottom: 26px; max-width: 900px; }
+        h2 { color: #fff; font-size: 20px; margin: 30px 0 10px; }
+        .note { color: #aaa; margin-bottom: 10px; }
+        .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        table { width: 100%; border-collapse: collapse; background: #2a2a2a; }
+        th { background: #333; color: #fff; text-align: left; font-weight: 600; padding: 9px 12px; }
+        td { padding: 8px 12px; border-top: 1px solid #333; vertical-align: top; }
+        tbody tr:nth-child(even) td { background: #303030; }
+        td:first-child { white-space: nowrap; }
+        th:nth-child(1) { width: 24%; }
+        th:nth-child(2) { width: 26%; }
+        code { font-family: Consolas, 'Courier New', monospace; font-size: 14px; color: #fff; }
+        td:nth-child(2) code { color: #ccc; }
+        .mod h2 { color: #ffb347; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <nav class="crumbs"><a href="../">RedGemMusic</a><span class="sep">›</span>Commands</nav>
+        <h1>Chat Commands</h1>
+        <p class="intro">Type these in the stream chat. In the syntax column, (text) is required, [text] is optional,
+            and [p#] picks a previously played song: p1 is the last song, p2 the one before, and so on.</p>
+
+        <h2>Stream</h2>
+        <div class="scroll"><table>
+            <thead><tr><th>Command</th><th>Syntax</th><th>Description</th></tr></thead>
+            <tbody>
+                <tr><td><code>!help</code></td><td></td><td>Gives a brief overview of the stream</td></tr>
+                <tr><td><code>!commands</code></td><td></td><td>Displays a link to this page</td></tr>
+                <tr><td><code>!bot</code> / <code>!bots</code></td><td></td><td>Causes the bot to acknowledge it is a bot</td></tr>
+            </tbody>
+        </table></div>
+
+        <h2>Songs: info &amp; ratings</h2>
+        <div class="scroll"><table>
+            <thead><tr><th>Command</th><th>Syntax</th><th>Description</th></tr></thead>
+            <tbody>
+                <tr><td><code>!playlist</code></td><td></td><td>Displays a link to the playlist</td></tr>
+                <tr><td><code>!rate</code> / <code>!r</code></td><td><code>[p#] (1.0-10.0)</code></td><td>Records your rating for the current (or a previous) song; replies with your rating and the updated community rating.</td></tr>
+                <tr><td><code>!undo</code></td><td></td><td>Undoes your most recent rating/tagging action. There is no timeout, so use this carefully</td></tr>
+                <tr><td><code>!redo</code></td><td></td><td>Re-applies the rating or tag you most recently undid (within 15 minutes)</td></tr>
+                <tr><td><code>!song</code></td><td><code>[p#]</code></td><td>Displays song name, game, community rating, and your own rating if you have one.</td></tr>
+                <tr><td><code>!myrating</code></td><td><code>[p#]</code></td><td>Displays your rating for the song</td></tr>
+                <tr><td><code>!songrating</code></td><td><code>[p#]</code></td><td>Displays the community rating with a descriptive label plus how divided opinions are.</td></tr>
+                <tr><td><code>!tag</code></td><td><code>[p#] (text)</code></td><td>Assigns a text string tag to the song. Separate tags with commas to add several at once. A tag already on the song (from anyone) isn't added twice</td></tr>
+                <tr><td><code>!removetag</code></td><td><code>[p#] [text]</code></td><td>Removes a specific tag of yours, or, with no text, removes ALL your tags on the song</td></tr>
+                <tr><td><code>!mytags</code></td><td><code>[p#]</code></td><td>Displays your tags on the song</td></tr>
+                <tr><td><code>!songtags</code></td><td><code>[p#]</code></td><td>Displays all tags on the song</td></tr>
+            </tbody>
+        </table></div>
+
+        <h2>Songs: requests</h2>
+        <div class="scroll"><table>
+            <thead><tr><th>Command</th><th>Syntax</th><th>Description</th></tr></thead>
+            <tbody>
+                <tr><td><code>!songrequest</code> / <code>!sr</code></td><td><code>(text)</code></td><td>Requests the song whose title/game best match your search</td></tr>
+                <tr><td><code>!gamerequest</code> / <code>!gr</code></td><td><code>(text) [min:N] [max:N] [unrated]</code></td><td>Requests a random song from any game matching your search</td></tr>
+                <tr><td><code>!randomsongrequest</code> / <code>!rsr</code></td><td><code>(text) [min:N] [max:N] [unrated]</code></td><td>Requests a random song from any game/title matching your search</td></tr>
+                <tr><td><code>!tagrequest</code> / <code>!tr</code></td><td><code>(text) [min:N] [max:N] [unrated]</code></td><td>Requests a random song whose community tags match your search</td></tr>
+                <tr><td><code>!confirm</code></td><td></td><td>Confirm the currently offered song or confirm a pending removal.</td></tr>
+                <tr><td><code>!nextsong</code></td><td></td><td>Selects the next best match (!sr) or another random pick (!gr/!rsr/!tr).</td></tr>
+                <tr><td><code>!removerequest</code> / <code>!rr</code> /<br><code>!cancelrequest</code> / <code>!cr</code></td><td></td><td>Removes your oldest unplayed request. Must be confirmed with "!confirm"</td></tr>
+            </tbody>
+        </table></div>
+
+        <h2>Songs: skipping &amp; filters</h2>
+        <div class="scroll"><table>
+            <thead><tr><th>Command</th><th>Syntax</th><th>Description</th></tr></thead>
+            <tbody>
+                <tr><td><code>!skip</code></td><td></td><td>Votes to skip the current song. Skips once 75% of active chatters are in favor. No effect during the first 15s of a song (stream delay)</td></tr>
+                <tr><td><code>!antiskip</code></td><td></td><td>Removes a vote to skip</td></tr>
+                <tr><td><code>!filterstatus</code></td><td></td><td>Displays the playlist filter running now and any that are scheduled</td></tr>
+            </tbody>
+        </table></div>
+
+        <h2>Fishing</h2>
+        <p class="note">The fishing commands are listed on the Fish page's <a href="../minigames/fish/?tab=help">How to play tab</a>.</p>
+
+        <h2>Daily rewards</h2>
+        <div class="scroll"><table>
+            <thead><tr><th>Command</th><th>Syntax</th><th>Description</th></tr></thead>
+            <tbody>
+                <tr><td><code>!day</code></td><td></td><td>Displays your total days attended, total earned, and time until the next daily reward. (Daily reward is automatically awarded on your first eligible message after 20 hours from the last award.)</td></tr>
+                <tr><td><code>!year</code></td><td></td><td>Anniversary status report: years since you first joined and countdown to your next anniversary (the reward itself is granted automatically).</td></tr>
+            </tbody>
+        </table></div>
+
+        <section class="mod">
+            <h2>Moderator only</h2>
+            <p class="note">These only work for moderators on the stream's whitelist.</p>
+            <div class="scroll"><table>
+                <thead><tr><th>Command</th><th>Syntax</th><th>Description</th></tr></thead>
+                <tbody>
+                    <tr><td><code>!adminskip</code></td><td></td><td>Skips the current song immediately</td></tr>
+                    <tr><td><code>!adminremovetag</code></td><td><code>[p#] (text)</code></td><td>Removes the tag no matter who submitted it</td></tr>
+                    <tr><td><code>!filter</code></td><td><code>[Name:"X"] [min:N] [max:N] [by:"User"] [unrated] [Word:"X"] [Title:"X"] [Game:"X"] [Exactgame:"X"] [Tag:"X"] [Exacttag:"X"] [now | in:N] (for:N)</code></td><td>Plays only songs matching the rules for a set time (for: seconds it lasts; in: seconds until it starts). Rules of different kinds must all match; repeats of one kind mean any of them. Refused if the matching songs can't fill the time</td></tr>
+                    <tr><td><code>!clearfilter</code></td><td></td><td>Ends every filter running now</td></tr>
+                    <tr><td><code>!clearfilters</code></td><td></td><td>Ends every filter running now and cancels every scheduled one</td></tr>
+                    <tr><td><code>!edit</code></td><td><code>[p#] (title | artist | album | albumartist) ("value")</code></td><td>Changes one tag of the song's file: title, artist (the game shown), album (the real game) or album artist (the real title)</td></tr>
+                    <tr><td><code>!undoedit</code></td><td></td><td>Undoes your most recent !edit</td></tr>
+                    <tr><td><code>!remove</code></td><td><code>[p#]</code></td><td>Removes the song from the playlist (skipping it if it's playing). Must be confirmed with "!remove confirm" within 30 seconds; "!remove cancel" drops it. There is no undo</td></tr>
+                    <tr><td><code>!whitelist</code></td><td><code>(!command) (username) [active | inactive]</code></td><td>Gives a user access to a moderator command, or turns their access on or off</td></tr>
+                </tbody>
+            </table></div>
+        </section>
+    </div>
+</body>
+</html>
