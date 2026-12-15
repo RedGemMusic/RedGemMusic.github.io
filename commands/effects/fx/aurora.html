@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aurora</title>
+<!--
+  Aurora overlay for OBS / Streamlabs browser sources (1920x1080, transparent).
+  Needs overlay.js and overlay.css beside it. Curtains of light ripple across the top of
+  the screen: a bright lower edge with rays fading upward, as the real thing looks.
+
+  URL params (all optional; ?config shows the settings panel, C toggles it):
+    curtains  how many bands           1 – 4
+    height    ray length               0.1 – 0.8 (fraction of the screen)
+    low       how far down the lower edge sits   0.15 – 0.9 (fraction of the screen)
+    speed     how fast it moves        0 – 3
+    wave      how much the curtains fold   0 – 3
+    rays      ray shimmer              0 – 1
+    opacity   brightness               0.1 – 1
+    colors    hex:weight list, from the lower edge upward; a weight is how much of the
+              ray that colour takes (default: real aurora: green, teal, then purple and
+              pink at the tops)
+-->
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<script src="overlay.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  const PALETTES = {
+    'Natural':     [['#3dff8f', 5], ['#2ee6b0', 2], ['#8a5cff', 2], ['#ff4fa0', 1]],
+    'Green':       [['#5dff9a', 5], ['#2ed47a', 3], ['#1a9e6a', 2]],
+    'Red (rare)':  [['#ff5a5a', 3], ['#ff3d7a', 3], ['#b03dff', 2]],
+    'Blue':        [['#5ac8ff', 4], ['#3d7bff', 3], ['#9b6bff', 2]],
+    'Mithril':     [['#d8ecff', 3], ['#a5cdff', 4], ['#6fa8ff', 2]],
+    'Rainbow':     [['#ff5a5a', 1], ['#ffd23f', 1], ['#5dff9a', 1], ['#5ac8ff', 1], ['#b46bff', 1]],
+  };
+
+  Overlay.run({
+    name: 'Aurora',
+    storeKey: 'aurora.v1',
+    accent: { main: '#3dff8f', strong: '#1a9e6a', hover: '#20b87a' },
+    fields: [
+      { k: 'curtains', label: 'Curtains',   min: 1,    max: 4,   step: 1,    fmt: v => String(v) },
+      { k: 'height',   label: 'Ray length', min: 0.1,  max: 0.8, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { k: 'low',      label: 'Lower edge', min: 0.15, max: 0.9, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { k: 'speed',    label: 'Speed',      min: 0,    max: 3,   step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'wave',     label: 'Folds',      min: 0,    max: 3,   step: 0.05, fmt: v => v.toFixed(2) },
+      { k: 'rays',     label: 'Shimmer',    min: 0,    max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { k: 'opacity',  label: 'Brightness', min: 0.1,  max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+    ],
+    palettes: PALETTES,
+    defaults: {
+      curtains: 3, height: 0.35, low: 0.45, speed: 1, wave: 1, rays: 0.4, opacity: 0.75,
+      colors: Overlay.toColors(PALETTES['Natural']),
+    },
+
+    create(api) {
+      const { ctx, cfg, rand } = api;
+
+      // One ray: a 1 x 256 strip, the lower edge at the bottom. Sharp, bright lower edge,
+      // then the colours in order up the ray, fading out at the top.
+      let strip = null;
+      function buildStrip() {
+        strip = document.createElement('canvas'); strip.width = 1; strip.height = 256;
+        const g = strip.getContext('2d'), list = cfg.colors;
+        const total = list.reduce((s, x) => s + x.w, 0) || 1;
+        const grad = g.createLinearGradient(0, 256, 0, 0);
+        let at = 0;
+        list.forEach((x, i) => {
+          const mid = (at + x.w / 2) / total;
+          grad.addColorStop(Math.min(1, i === 0 ? 0.04 : mid * 0.92 + 0.04), x.c);
+          at += x.w;
+        });
+        grad.addColorStop(0, list[0].c);
+        grad.addColorStop(1, list[list.length - 1].c);
+        g.fillStyle = grad; g.fillRect(0, 0, 1, 256);
+        // brightness: a quick rise at the lower edge, then a long fade upward
+        const a = g.createLinearGradient(0, 256, 0, 0);
+        a.addColorStop(0, 'rgba(0,0,0,1)'); a.addColorStop(0.03, 'rgba(0,0,0,0)');
+        a.addColorStop(0.12, 'rgba(0,0,0,0.05)'); a.addColorStop(0.55, 'rgba(0,0,0,0.6)'); a.addColorStop(1, 'rgba(0,0,0,1)');
+        g.globalCompositeOperation = 'destination-out';
+        g.fillStyle = a; g.fillRect(0, 0, 1, 256);
+      }
+      buildStrip();
+
+      const curtains = [];
+      for (let i = 0; i < 4; i++) {
+        curtains.push({ ph: rand(0, 100), off: rand(-0.06, 0.06), len: rand(0.75, 1.2), br: rand(0.6, 1),
+                        f1: rand(1.2, 2.2), f2: rand(3, 5.5), dr: rand(0.6, 1.4) * (i % 2 ? -1 : 1) });
+      }
+
+      return {
+        change(key) { if (key === 'colors' || key === 'reset') buildStrip(); },
+
+        frame(dt, t) {
+          const W = api.W, H = api.H, s = api.scale;
+          const STEP = Math.max(2, Math.round(4 * s));
+          const n = Math.round(cfg.curtains), T = t * cfg.speed;
+          ctx.globalCompositeOperation = 'lighter';
+          for (let c = 0; c < n; c++) {
+            const k = curtains[c];
+            const base0 = (cfg.low + k.off - c * 0.035) * H;
+            for (let x = -STEP; x < W + STEP; x += STEP) {
+              const u = x / W;
+              // the lower edge folds and drifts
+              const fold = Math.sin(u * k.f1 * 3 + T * 0.13 * k.dr + k.ph) * 0.6 +
+                           Math.sin(u * k.f2 * 3 - T * 0.21 * k.dr + k.ph * 2) * 0.3 +
+                           Math.sin(u * 17 + T * 0.4 + k.ph) * 0.1;
+              const base = base0 + fold * 45 * cfg.wave * s;
+              // curtain brightness: broad patches that come and go, plus fine moving rays
+              const patch = 0.5 + 0.5 * Math.sin(u * 4.1 + T * 0.09 * k.dr + k.ph * 3) * Math.sin(u * 2.3 - T * 0.05 + k.ph);
+              // fine rays: two drifting frequencies, so they bunch and thin out instead of a regular comb
+              const ray = 0.5 + 0.25 * Math.sin(u * 97 + T * 1.1 * k.dr + Math.sin(u * 23 + T * 0.6 + k.ph) * 3)
+                              + 0.25 * Math.sin(u * 151 - T * 0.8 * k.dr + k.ph);
+              const b = k.br * Math.pow(patch, 1.3) * (1 - cfg.rays * 0.7 + cfg.rays * 0.7 * ray);
+              if (b < 0.02) continue;
+              const h = cfg.height * H * k.len * (0.7 + 0.3 * ray) * (0.8 + 0.4 * patch);
+              ctx.globalAlpha = Math.min(1, b * cfg.opacity * 0.4);   // columns overlap 3x
+              ctx.drawImage(strip, 0, 0, 1, 256, x - STEP, base - h, STEP * 3, h);
+            }
+          }
+          ctx.globalCompositeOperation = 'source-over';
+        },
+      };
+    },
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Leaf Fall</title>
+<!--
+  Leaf Fall overlay for OBS / Streamlabs browser sources (1920x1080, transparent).
+  Needs overlay.js, tumble.js and overlay.css beside it. Petal Fall's motion with leaves:
+  three shapes (oval, slender, maple), each with a stem and veins.
+
+  URL params (all optional): count, speed, dir, size, sway, spin, gust, opacity, colors
+  (as petal-fall.html). ?config shows the settings panel; C toggles it.
+-->
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<script src="overlay.js"></script>
+<script src="tumble.js"></script>
+<script>
+(() => {
+  'use strict';
+  const { mix } = Tumble;
+
+  const PALETTES = {
+    'Autumn':     [['#d9661f', 4], ['#b8321a', 3], ['#e8a92a', 3], ['#7a3412', 1], ['#9a8a2a', 1]],
+    'Golden':     [['#f2c230', 4], ['#e8a92a', 3], ['#d98b1c', 2], ['#fff1a8', 1]],
+    'Crimson':    [['#b3201c', 4], ['#d93a26', 3], ['#7d1414', 2], ['#e8762b', 1]],
+    'Spring':     [['#6cbf3a', 4], ['#9bd65a', 3], ['#3f8f2a', 2], ['#c8e88a', 1]],
+    'Forest':     [['#3f7a2a', 4], ['#5c9a34', 3], ['#2b5a20', 2], ['#8ab84a', 1]],
+    'Withered':   [['#8a6a40', 4], ['#a5835a', 3], ['#5e4428', 2], ['#c4a77a', 1]],
+  };
+
+  // Leaf outlines, tip at the top, stem at the bottom. Each returns the vein spread.
+  const SHAPES = [
+    (g, w, h) => {     // oval
+      g.beginPath();
+      g.moveTo(0, 0.36 * h);
+      g.bezierCurveTo(-0.62 * w, 0.18 * h, -0.5 * w, -0.32 * h, 0, -0.5 * h);
+      g.bezierCurveTo(0.5 * w, -0.32 * h, 0.62 * w, 0.18 * h, 0, 0.36 * h);
+      g.closePath();
+      return 0.36;
+    },
+    (g, w, h) => {     // slender (willow / bamboo)
+      g.beginPath();
+      g.moveTo(0, 0.38 * h);
+      g.bezierCurveTo(-0.34 * w, 0.12 * h, -0.26 * w, -0.3 * h, 0.02 * w, -0.5 * h);
+      g.bezierCurveTo(0.24 * w, -0.28 * h, 0.34 * w, 0.14 * h, 0, 0.38 * h);
+      g.closePath();
+      return 0.2;
+    },
+    (g, w, h) => {     // maple: five pointed lobes
+      const pts = [];
+      const lobes = [[-90, 0.5], [-38, 0.44], [18, 0.36], [162, 0.36], [218, 0.44]];
+      g.beginPath();
+      lobes.forEach(([deg, r], i) => {
+        const a = deg * Math.PI / 180, next = lobes[(i + 1) % lobes.length];
+        let b = next[0] * Math.PI / 180; if (b < a) b += Math.PI * 2;
+        const tip = [Math.cos(a) * r * w, Math.sin(a) * r * h + 0.06 * h];
+        const mid = (a + b) / 2, notch = i === 2 ? 0.3 : 0.16;
+        if (i === 0) g.moveTo(tip[0], tip[1]); else g.lineTo(tip[0], tip[1]);
+        // a small side point on each lobe, then the notch between lobes
+        const side = a + (b - a) * 0.22;
+        g.lineTo(Math.cos(side) * r * 0.72 * w, Math.sin(side) * r * 0.72 * h + 0.06 * h);
+        g.lineTo(Math.cos(mid) * notch * w, Math.sin(mid) * notch * h + 0.06 * h);
+        pts.push(tip);
+      });
+      g.closePath();
+      return pts;
+    },
+  ];
+
+  Tumble.run({
+    name: 'Leaf Fall',
+    storeKey: 'leafFall.v1',
+    accent: { main: '#e8762b', strong: '#a8461a', hover: '#c2551f' },
+    palettes: PALETTES,
+    defaults: {
+      count: 60, speed: 0.9, dir: 20, size: 1, sway: 1.3, spin: 0.9, gust: 0.6, opacity: 1,
+      colors: Overlay.toColors(PALETTES['Autumn']),
+    },
+    baseSize: 34, baseSway: 46,
+    sprite: {
+      w: 88, h: 104, variants: 3,
+      draw(g, w, h, hex, variant) {
+        const shape = SHAPES[variant];
+        const spread = shape(g, w, h);
+        const grad = g.createLinearGradient(-w / 2, h / 2, w / 2, -h / 2);
+        grad.addColorStop(0, mix(hex, 0, 0.25));
+        grad.addColorStop(0.5, hex);
+        grad.addColorStop(1, mix(hex, 255, 0.18));
+        g.fillStyle = grad;
+        g.fill();
+        g.strokeStyle = mix(hex, 0, 0.35);
+        g.globalAlpha = 0.5;
+        g.lineWidth = 1.2;
+        g.stroke();
+        // stem + veins
+        g.globalAlpha = 0.55;
+        g.strokeStyle = mix(hex, 0, 0.4);
+        g.lineCap = 'round';
+        g.beginPath();
+        if (Array.isArray(spread)) {      // maple: a vein to each lobe tip
+          g.moveTo(0, 0.5 * h); g.lineTo(0, 0.1 * h);
+          for (const [x, y] of spread) { g.moveTo(0, 0.1 * h); g.lineTo(x * 0.85, y * 0.85 + 0.015 * h); }
+        } else {
+          g.moveTo(0, 0.5 * h); g.lineTo(0, -0.42 * h);
+          for (let i = 0; i < 4; i++) {
+            const y = 0.22 * h - i * 0.17 * h;
+            g.moveTo(0, y); g.lineTo(-spread * w * (1 - i * 0.18), y - 0.1 * h);
+            g.moveTo(0, y); g.lineTo(spread * w * (1 - i * 0.18), y - 0.1 * h);
+          }
+        }
+        g.lineWidth = 1.6;
+        g.stroke();
+      },
+    },
+  });
+})();
+</script>
+</body>
+</html>

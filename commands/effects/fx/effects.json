@@ -9,12 +9,103 @@
       "manual": true,
       "settings": ["count", "speed", "dir", "size", "sway", "spin", "gust", "opacity", "colors"]
     },
+    "leaves": {
+      "name": "Leaf Fall",
+      "sub": "Autumn leaves tumbling down",
+      "file": "leaf-fall.html",
+      "manual": false,
+      "settings": ["count", "speed", "dir", "size", "sway", "spin", "gust", "opacity", "colors"]
+    },
+    "confetti": {
+      "name": "Confetti",
+      "sub": "Paper confetti fluttering down",
+      "file": "confetti-fall.html",
+      "manual": false,
+      "settings": ["count", "speed", "dir", "size", "sway", "spin", "gust", "opacity", "colors"]
+    },
+    "snow": {
+      "name": "Snow",
+      "sub": "Soft snowfall",
+      "file": "snow-fall.html",
+      "manual": false,
+      "settings": ["count", "speed", "dir", "size", "sway", "spin", "gust", "opacity", "colors"]
+    },
     "rain": {
       "name": "Rain",
-      "sub": "Steady rain with splashes",
+      "sub": "Steady rain with splashes, and lightning if you like",
       "file": "rain-fall.html",
       "manual": false,
-      "settings": ["count", "speed", "dir", "length", "gust", "opacity", "splash", "land", "shading"]
+      "settings": ["count", "speed", "dir", "length", "gust", "opacity", "splash", "land", "shading", "thunder", "strikes"]
+    },
+    "embers": {
+      "name": "Rising Embers",
+      "sub": "Glowing sparks drifting upward",
+      "file": "ember-rise.html",
+      "manual": false,
+      "settings": ["count", "speed", "dir", "size", "wiggle", "flicker", "glow", "from", "opacity", "colors"]
+    },
+    "bubbles": {
+      "name": "Bubbles",
+      "sub": "Bubbles rising and popping",
+      "file": "bubble-rise.html",
+      "manual": false,
+      "settings": ["count", "speed", "dir", "size", "wobble", "pop", "opacity", "colors"]
+    },
+    "sparkles": {
+      "name": "Sparkles",
+      "sub": "Glints that twinkle in and out",
+      "file": "sparkles.html",
+      "manual": false,
+      "settings": ["count", "size", "speed", "drift", "glow", "area", "opacity", "colors"]
+    },
+    "sandstorm": {
+      "name": "Sandstorm",
+      "sub": "Wind-blown sand and dust clouds",
+      "file": "sandstorm.html",
+      "manual": false,
+      "settings": ["count", "speed", "dir", "size", "gust", "haze", "opacity", "colors"]
+    },
+    "fog": {
+      "name": "Fog",
+      "sub": "Drifting banks of mist",
+      "file": "fog.html",
+      "manual": false,
+      "settings": ["density", "speed", "dir", "height", "place", "opacity", "colors"]
+    },
+    "aurora": {
+      "name": "Aurora",
+      "sub": "Northern lights across the top of the screen",
+      "file": "aurora.html",
+      "manual": false,
+      "settings": ["curtains", "height", "low", "speed", "wave", "rays", "opacity", "colors"]
+    },
+    "swamp": {
+      "name": "Swamp",
+      "sub": "Will-o'-wisps and buzzing bugs",
+      "file": "swamp.html",
+      "manual": false,
+      "settings": ["wisps", "bugs", "size", "speed", "glow", "blink", "opacity", "colors"]
+    },
+    "fireworks": {
+      "name": "Fireworks",
+      "sub": "Rockets bursting into colour",
+      "file": "fireworks.html",
+      "manual": false,
+      "settings": ["rate", "height", "size", "sparks", "trail", "gravity", "opacity", "colors"]
+    },
+    "heartbeat": {
+      "name": "Heartbeat",
+      "sub": "The screen edges pulse like a heartbeat",
+      "file": "heartbeat.html",
+      "manual": false,
+      "settings": ["bpm", "strength", "rest", "reach", "edges", "opacity", "colors"]
+    },
+    "crt": {
+      "name": "CRT",
+      "sub": "Old tube TV: scanlines, static and rounded corners",
+      "file": "crt.html",
+      "manual": false,
+      "settings": ["scan", "spacing", "mask", "vignette", "corners", "flicker", "roll", "noise", "tint", "opacity"]
     }
   }
 }

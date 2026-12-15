@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bubbles</title>
+<!--
+  Bubbles overlay for OBS / Streamlabs browser sources (1920x1080, transparent).
+  Needs overlay.js and overlay.css beside it. Bubbles rise from below, wobbling; bigger ones
+  rise faster. With pop on, each bursts at a random height into a ring and droplets.
+
+  URL params (all optional; ?config shows the settings panel, C toggles it):
+    count    bubbles on screen         0 – 300
+    speed    rise speed multiplier     0.2 – 3
+    dir      drift in degrees          -45 – 45 (positive = drifts right)
+    size     bubble size multiplier    0.3 – 3
+    wobble   side-to-side wobble       0 – 3
+    pop      bubbles burst on the way up   1 = on, 0 = off (off: they leave at the top)
+    opacity  overall opacity           0.1 – 1
+    colors   hex:weight list (the tint of rims and highlights)
+-->
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<script src="overlay.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  const PALETTES = {
+    'Water':     [['#bfe9ff', 4], ['#e8f7ff', 3], ['#8fd3ff', 2]],
+    'Soap':      [['#ffd1f0', 3], ['#c9f0ff', 3], ['#fff6b8', 2], ['#d7c9ff', 2]],
+    'Deep sea':  [['#4fc3f7', 4], ['#26a6d1', 3], ['#a8e6ff', 2]],
+    'Toxic':     [['#9dff6b', 4], ['#d4ff9e', 3], ['#5fd13a', 2]],
+    'Lava':      [['#ff8a3c', 4], ['#ffc06b', 3], ['#ff5a2a', 2]],
+  };
+
+  Overlay.run({
+    name: 'Bubbles',
+    storeKey: 'bubbleRise.v1',
+    accent: { main: '#6cc8f5', strong: '#2a7fb0', hover: '#3590c4' },
+    fields: [
+      { k: 'count',   label: 'Amount',     min: 0,   max: 300, step: 1,    fmt: v => String(v) },
+      { k: 'speed',   label: 'Rise speed', min: 0.2, max: 3,   step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'dir',     label: 'Drift',      min: -45, max: 45,  step: 1,    fmt: v => v + '°' },
+      { k: 'size',    label: 'Size',       min: 0.3, max: 3,   step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'wobble',  label: 'Wobble',     min: 0,   max: 3,   step: 0.05, fmt: v => v.toFixed(2) },
+      { k: 'pop',     label: 'Pop',        type: 'toggle' },
+      { k: 'opacity', label: 'Opacity',    min: 0.1, max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+    ],
+    palettes: PALETTES,
+    defaults: {
+      count: 45, speed: 1, dir: 0, size: 1, wobble: 1, pop: true, opacity: 1,
+      colors: Overlay.toColors(PALETTES['Water']),
+    },
+
+    create(api) {
+      const { ctx, cfg, rand } = api;
+      const SPR = 128;
+      const sprites = new Map();
+      function sprite(hex) {
+        let s = sprites.get(hex);
+        if (s) return s;
+        s = document.createElement('canvas'); s.width = s.height = SPR;
+        const g = s.getContext('2d'), c = SPR / 2, R = SPR / 2 - 3;
+        // body: nearly clear in the middle, tinted toward the rim
+        let r = g.createRadialGradient(c, c, R * 0.55, c, c, R);
+        r.addColorStop(0, hex + '08'); r.addColorStop(0.75, hex + '30'); r.addColorStop(1, hex + '70');
+        g.fillStyle = r; g.beginPath(); g.arc(c, c, R, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = hex + 'b0'; g.lineWidth = 2; g.stroke();
+        // highlights: a crescent top-left, a small glint bottom-right
+        g.save(); g.beginPath(); g.arc(c, c, R * 0.8, Math.PI * 1.05, Math.PI * 1.55);
+        g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = R * 0.12; g.lineCap = 'round'; g.stroke(); g.restore();
+        r = g.createRadialGradient(c - R * 0.38, c - R * 0.42, 0, c - R * 0.38, c - R * 0.42, R * 0.22);
+        r.addColorStop(0, 'rgba(255,255,255,0.9)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = r; g.fillRect(0, 0, SPR, SPR);
+        g.beginPath(); g.arc(c + R * 0.5, c + R * 0.45, R * 0.07, 0, Math.PI * 2);
+        g.fillStyle = 'rgba(255,255,255,0.55)'; g.fill();
+        sprites.set(hex, s);
+        return s;
+      }
+
+      function spawn(b, onScreen) {
+        const s = api.scale, H = api.H;
+        b.r = (6 + 26 * Math.pow(Math.random(), 2.2)) * s;       // mostly small, a few large
+        b.ph = rand(0, 100); b.wf = rand(1, 2.4); b.sq = rand(2, 5);
+        b.color = api.pickColor();
+        const drift = Math.tan(cfg.dir * Math.PI / 180) * H;
+        b.x = rand(Math.min(0, -drift), api.W + Math.max(0, -drift));
+        b.y = onScreen ? rand(0, H) : H + b.r * cfg.size + rand(0, 60) * s;
+        b.popY = rand(-0.1, 0.55) * H;
+        b.fade = onScreen ? 0 : 1;
+        return b;
+      }
+
+      const bubbles = [], pops = [];
+      function syncCount() {
+        const need = Math.round(cfg.count) - bubbles.length;
+        for (let i = 0; i < need; i++) bubbles.push(spawn({}, true));
+      }
+      syncCount();
+
+      return {
+        change(key) {
+          if (key === 'count' || key === 'reset') syncCount();
+          if (key === 'colors' || key === 'reset') for (const b of bubbles) b.color = api.pickColor();
+        },
+
+        frame(dt, t) {
+          const s = api.scale, target = Math.round(cfg.count), lean = Math.tan(cfg.dir * Math.PI / 180);
+          for (let i = 0; i < bubbles.length; i++) {
+            const b = bubbles[i];
+            const R = b.r * cfg.size;
+            const v = (40 + 9 * Math.sqrt(R / s)) * cfg.speed * s;   // bigger bubbles rise faster
+            b.y -= v * dt;
+            b.x += (lean * v + Math.cos(t * b.wf + b.ph) * 26 * cfg.wobble * s) * dt;
+            if (b.fade < 1) b.fade = Math.min(1, b.fade + dt * 1.2);
+            if ((cfg.pop && b.y < b.popY) || b.y < -R - 10) {
+              if (cfg.pop && b.y >= -R) pops.push({ x: b.x, y: b.y, r: R, age: 0, color: b.color });
+              if (bubbles.length > target) { bubbles[i] = bubbles[bubbles.length - 1]; bubbles.pop(); i--; continue; }
+              spawn(b, false);
+              continue;
+            }
+            const sq = 1 + 0.06 * Math.sin(t * b.sq + b.ph) * Math.min(1, cfg.wobble);
+            ctx.globalAlpha = cfg.opacity * b.fade;
+            ctx.drawImage(sprite(b.color), b.x - R * sq, b.y - R / sq, R * 2 * sq, R * 2 / sq);
+          }
+          // pops: a fast ring and a few droplets
+          const POP = 0.28;
+          for (let i = pops.length - 1; i >= 0; i--) {
+            const p = pops[i];
+            p.age += dt;
+            if (p.age > POP) { pops.splice(i, 1); continue; }
+            const k = p.age / POP;
+            ctx.globalAlpha = cfg.opacity * (1 - k) * 0.8;
+            ctx.strokeStyle = p.color; ctx.lineWidth = 1.5 * s;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (1 + 0.5 * k), 0, Math.PI * 2); ctx.stroke();
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            for (let j = 0; j < 6; j++) {
+              const a = j * Math.PI / 3 + p.r, d = p.r * (1 + 1.2 * k);
+              ctx.moveTo(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d);
+              ctx.arc(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, 1.4 * s, 0, Math.PI * 2);
+            }
+            ctx.fill();
+          }
+        },
+      };
+    },
+  });
+})();
+</script>
+</body>
+</html>

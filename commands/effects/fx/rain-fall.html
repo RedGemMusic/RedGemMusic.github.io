@@ -26,6 +26,9 @@
     land     where nearer drops land   bottom = bottom of screen,
                                        hudbar = top edge of the music HUD's info bar
     shading  dark edge on drops        1 = on, 0 = off (keeps rain visible on bright scenes)
+    thunder  lightning                 1 = on, 0 = off: flashes light up the top of the screen,
+                                       sometimes with a forked bolt
+    strikes  lightning per minute      1 – 30 (on average; they come at random)
 -->
 <link rel="stylesheet" href="overlay.css">
 </head>
@@ -50,10 +53,12 @@
       { k: 'land',    label: 'Lands on',      type: 'choice',
         options: [['bottom', 'Bottom of screen'], ['hudbar', 'Top of info bar']] },
       { k: 'shading', label: 'Dark edge',     type: 'toggle' },
+      { k: 'thunder', label: 'Lightning',     type: 'toggle' },
+      { k: 'strikes', label: 'Strikes / min', min: 1,    max: 30,   step: 1,    fmt: v => String(v) },
     ],
     defaults: {
       count: 260, speed: 1, dir: -8, length: 1, gust: 0.3, opacity: 1,
-      splash: true, land: 'bottom', shading: true,
+      splash: true, land: 'bottom', shading: true, thunder: false, strikes: 6,
     },
 
     create(api) {
@@ -126,6 +131,83 @@
         arr.length = j;
       }
 
+      // ---------- lightning: a flash across the top of the screen, sometimes a bolt ----------
+      // A strike is a few flickers (lit, dark, brighter, fading). Strikes come at random,
+      // strikes-per-minute on average, but never closer than 1.5 s.
+      const FLICKERS = [[0, 0.55], [0.07, 0], [0.13, 1], [0.2, 0.45], [0.27, 0.8], [0.95, 0]];
+      let strike = null, nextStrike = rand(1, 4);
+
+      function envelope(age) {
+        for (let i = 1; i < FLICKERS.length; i++) {
+          const [t1] = FLICKERS[i], [t0, v0] = FLICKERS[i - 1];
+          // hold each flicker's level; the last one fades out
+          if (age < t1) return i === FLICKERS.length - 1 ? v0 * Math.pow(1 - (age - t0) / (t1 - t0), 2) : v0;
+        }
+        return 0;
+      }
+
+      function boltPath(x, y, len, angle, width, depth, out) {
+        // a jagged line downward, forking now and then
+        const seg = [[x, y]];
+        let cx = x, cy = y, a = angle;
+        const steps = 10 + (Math.random() * 6 | 0);
+        for (let i = 0; i < steps; i++) {
+          a = angle + rand(-0.55, 0.55);
+          cx += Math.sin(a) * len / steps; cy += Math.cos(a) * len / steps;
+          seg.push([cx, cy]);
+          if (depth < 2 && Math.random() < 0.18) {
+            boltPath(cx, cy, len * rand(0.25, 0.5), angle + rand(0.5, 0.9) * (Math.random() < 0.5 ? -1 : 1), width * 0.55, depth + 1, out);
+          }
+        }
+        out.push({ seg, width });
+        return out;
+      }
+
+      function newStrike() {
+        const s = api.scale, x = rand(0.1, 0.9) * api.W;
+        strike = {
+          age: 0, x,
+          bolt: Math.random() < 0.6 ? boltPath(x, -10 * s, rand(0.28, 0.5) * api.H, rand(-0.25, 0.25), 3.2 * s, 0, []) : null,
+        };
+      }
+
+      function drawLightning(dt) {
+        if (!cfg.thunder) { strike = null; return; }
+        nextStrike -= dt;
+        if (nextStrike <= 0) {
+          newStrike();
+          nextStrike = Math.max(1.5, -Math.log(1 - Math.random()) * 60 / cfg.strikes);
+        }
+        if (!strike) return;
+        strike.age += dt;
+        const e = envelope(strike.age) * cfg.opacity;
+        if (strike.age > FLICKERS[FLICKERS.length - 1][0]) { strike = null; return; }
+        if (e <= 0.01) return;
+        const W = api.W, H = api.H;
+        // sky glow: the whole top lit, strongest above the strike
+        let g = ctx.createLinearGradient(0, 0, 0, H * 0.55);
+        g.addColorStop(0, `rgba(205, 220, 255, ${0.42 * e})`);
+        g.addColorStop(0.45, `rgba(190, 205, 255, ${0.14 * e})`);
+        g.addColorStop(1, 'rgba(190, 205, 255, 0)');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, W, H * 0.55);
+        g = ctx.createRadialGradient(strike.x, 0, 0, strike.x, 0, H * 0.6);
+        g.addColorStop(0, `rgba(235, 240, 255, ${0.4 * e})`);
+        g.addColorStop(1, 'rgba(235, 240, 255, 0)');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, W, H * 0.6);
+        if (strike.bolt) {
+          ctx.save();
+          ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+          ctx.shadowColor = 'rgba(170, 190, 255, 1)'; ctx.shadowBlur = 18 * api.scale;
+          for (const { seg, width } of strike.bolt) {
+            ctx.beginPath();
+            seg.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+            ctx.strokeStyle = `rgba(200, 215, 255, ${0.5 * e})`; ctx.lineWidth = width * 2.4; ctx.stroke();
+            ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(1, 1.2 * e)})`; ctx.lineWidth = width; ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
       syncCount();
 
       return {
@@ -169,6 +251,8 @@
           const g = GRAVITY * scale;
           for (const b of beads) { b.vy += g * dt; b.x += b.vx * dt; b.y += b.vy * dt; }
           compact(beads, b => !(b.vy > 0 && b.y >= b.ground));
+
+          drawLightning(dt);
 
           // --- draw: one path per depth batch, so a few hundred drops cost a few strokes ---
           ctx.lineCap = 'round';

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Heartbeat</title>
+<!--
+  Heartbeat overlay for OBS / Streamlabs browser sources (1920x1080, transparent).
+  Needs overlay.js and overlay.css beside it. The edges of the screen pulse in a heart's
+  rhythm: a strong beat, a softer second beat, then rest ("lub-dub").
+
+  URL params (all optional; ?config shows the settings panel, C toggles it):
+    bpm      beats per minute          30 – 200
+    strength how strong each pulse is  0.1 – 1
+    rest     glow between beats        0 – 1
+    reach    how far in from the edges 0.05 – 0.5 (fraction of the screen height)
+    edges    which edges               all | sides (left and right) | ends (top and bottom)
+    opacity  overall opacity           0.1 – 1
+    colors   hex:weight list; the pulse takes the FIRST colour
+-->
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<script src="overlay.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  const PALETTES = {
+    'Red':     [['#ff1a3c', 1]],
+    'Crimson': [['#a3001b', 1]],
+    'Pink':    [['#ff5fa2', 1]],
+    'Violet':  [['#9b30ff', 1]],
+    'Ice':     [['#6fc8ff', 1]],
+    'White':   [['#ffffff', 1]],
+  };
+
+  Overlay.run({
+    name: 'Heartbeat',
+    storeKey: 'heartbeat.v1',
+    accent: { main: '#ff4d6d', strong: '#b3001b', hover: '#cc1030' },
+    fields: [
+      { k: 'bpm',      label: 'Beats / min', min: 30,   max: 200, step: 1,    fmt: v => String(v) },
+      { k: 'strength', label: 'Strength',    min: 0.1,  max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { k: 'rest',     label: 'Resting glow', min: 0,   max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { k: 'reach',    label: 'Reach',       min: 0.05, max: 0.5, step: 0.01, fmt: v => Math.round(v * 100) + '%' },
+      { k: 'edges',    label: 'Edges',       type: 'choice',
+        options: [['all', 'All four'], ['sides', 'Left and right'], ['ends', 'Top and bottom']] },
+      { k: 'opacity',  label: 'Opacity',     min: 0.1,  max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+    ],
+    palettes: PALETTES,
+    defaults: {
+      bpm: 72, strength: 0.55, rest: 0.15, reach: 0.14, edges: 'all', opacity: 1,
+      colors: Overlay.toColors(PALETTES['Red']),
+    },
+
+    create(api) {
+      const { ctx, cfg } = api;
+      // one beat: quick rise, exponential fall
+      const pulse = x => (x < 0 ? 0 : x < 0.035 ? x / 0.035 : Math.exp(-(x - 0.035) / 0.09));
+      let phase = 0;
+
+      return {
+        frame(dt) {
+          const W = api.W, H = api.H;
+          phase = (phase + dt * cfg.bpm / 60) % 1;              // smooth when bpm changes
+          const env = Math.min(1, pulse(phase) + 0.65 * pulse(phase - 0.28));
+          const level = cfg.opacity * (cfg.rest * 0.35 + (1 - cfg.rest * 0.35) * env * cfg.strength);
+          if (level < 0.005) return;
+          const hex = cfg.colors[0].c;
+          const d = cfg.reach * H * (0.85 + 0.3 * env);         // the glow pushes in on the beat
+          ctx.globalAlpha = level;
+          const edge = (x0, y0, x1, y1, rx, ry, rw, rh) => {
+            const g = ctx.createLinearGradient(x0, y0, x1, y1);
+            g.addColorStop(0, hex + 'ff'); g.addColorStop(0.35, hex + '70'); g.addColorStop(1, hex + '00');
+            ctx.fillStyle = g; ctx.fillRect(rx, ry, rw, rh);
+          };
+          if (cfg.edges !== 'ends') {
+            edge(0, 0, d, 0, 0, 0, d, H);
+            edge(W, 0, W - d, 0, W - d, 0, d, H);
+          }
+          if (cfg.edges !== 'sides') {
+            edge(0, 0, 0, d, 0, 0, W, d);
+            edge(0, H, 0, H - d, 0, H - d, W, d);
+          }
+        },
+      };
+    },
+  });
+})();
+</script>
+</body>
+</html>

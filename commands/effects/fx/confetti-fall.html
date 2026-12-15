@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Confetti</title>
+<!--
+  Confetti overlay for OBS / Streamlabs browser sources (1920x1080, transparent).
+  Needs overlay.js, tumble.js and overlay.css beside it. Petal Fall's motion with paper
+  confetti (strips, squares, circles) that tumbles on two axes, flashing as it turns.
+
+  URL params (all optional): count, speed, dir, size, sway, spin, gust, opacity, colors
+  (as petal-fall.html). ?config shows the settings panel; C toggles it.
+-->
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<script src="overlay.js"></script>
+<script src="tumble.js"></script>
+<script>
+(() => {
+  'use strict';
+  const { mix } = Tumble;
+
+  const PALETTES = {
+    'Party':      [['#ff4d6d', 3], ['#ffd23f', 3], ['#3ec1ff', 3], ['#5ee07a', 3], ['#b46bff', 2], ['#ffffff', 1]],
+    'Gold':       [['#ffd54f', 4], ['#f2b134', 3], ['#fff1b8', 2], ['#ffffff', 1]],
+    'Pastel':     [['#ffb3c7', 3], ['#b3e5ff', 3], ['#c8f7c5', 3], ['#fff3b0', 3], ['#e0c3ff', 2]],
+    'Silver':     [['#e6ebf2', 4], ['#b8c2d0', 3], ['#ffffff', 2], ['#8fa0b5', 1]],
+    'Victory':    [['#ffd23f', 4], ['#ffffff', 3], ['#e53950', 2], ['#3e7bff', 2]],
+  };
+
+  Tumble.run({
+    name: 'Confetti',
+    storeKey: 'confettiFall.v1',
+    accent: { main: '#ffd23f', strong: '#c99a00', hover: '#e0ad00' },
+    palettes: PALETTES,
+    defaults: {
+      count: 200, speed: 1.2, dir: 0, size: 1, sway: 0.8, spin: 1.4, gust: 0.4, opacity: 1,
+      colors: Overlay.toColors(PALETTES['Party']),
+    },
+    baseSize: 18, baseSway: 30, flipRate: 2.2, tumble2d: true,
+    sprite: {
+      w: 40, h: 64, variants: 3,
+      draw(g, w, h, hex, variant) {
+        const grad = g.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
+        grad.addColorStop(0, mix(hex, 255, 0.25));
+        grad.addColorStop(0.5, hex);
+        grad.addColorStop(1, mix(hex, 0, 0.2));
+        g.fillStyle = grad;
+        g.beginPath();
+        if (variant === 0) g.rect(-0.22 * w, -0.5 * h, 0.44 * w, h);                 // strip
+        else if (variant === 1) g.rect(-0.42 * w, -0.27 * h, 0.84 * w, 0.54 * h);    // square-ish
+        else g.ellipse(0, 0, 0.42 * w, 0.27 * h, 0, 0, Math.PI * 2);                  // round
+        g.fill();
+      },
+    },
+  });
+})();
+</script>
+</body>
+</html>

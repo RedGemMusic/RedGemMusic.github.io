@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CRT</title>
+<!--
+  CRT overlay for OBS / Streamlabs browser sources (1920x1080, transparent).
+  Needs overlay.js and overlay.css beside it. Makes the stream look like an old tube TV:
+  scanlines, phosphor stripes, dark rounded corners, a vignette, flicker, a rolling
+  refresh band and static.
+
+  It is laid OVER the stream, so it can darken and add to the picture but cannot bend it:
+  real screen curvature or colour bleed would need an OBS shader filter on the scene.
+
+  URL params (all optional; ?config shows the settings panel, C toggles it):
+    scan     scanline darkness         0 – 1
+    spacing  scanline spacing (px at 1080p)   2 – 8
+    mask     phosphor stripes          1 = on, 0 = off
+    vignette darker edges              0 – 1
+    corners  rounded black corners     0 – 1
+    flicker  brightness flicker        0 – 1
+    roll     rolling refresh band      1 = on, 0 = off
+    noise    static                    0 – 1
+    tint     colour cast               none | green | amber | blue
+    opacity  overall opacity           0.1 – 1
+-->
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<script src="overlay.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  const TINTS = { green: '#33ff66', amber: '#ffb000', blue: '#5ab4ff' };
+
+  Overlay.run({
+    name: 'CRT',
+    storeKey: 'crt.v1',
+    accent: { main: '#7fe0a0', strong: '#2f8f55', hover: '#38a463' },
+    fields: [
+      { k: 'scan',     label: 'Scanlines',  min: 0, max: 1, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { k: 'spacing',  label: 'Line spacing', min: 2, max: 8, step: 1,  fmt: v => v + ' px' },
+      { k: 'mask',     label: 'Phosphor stripes', type: 'toggle' },
+      { k: 'vignette', label: 'Vignette',   min: 0, max: 1, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { k: 'corners',  label: 'Corners',    min: 0, max: 1, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { k: 'flicker',  label: 'Flicker',    min: 0, max: 1, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { k: 'roll',     label: 'Rolling band', type: 'toggle' },
+      { k: 'noise',    label: 'Static',     min: 0, max: 1, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { k: 'tint',     label: 'Tint',       type: 'choice',
+        options: [['none', 'None'], ['green', 'Green screen'], ['amber', 'Amber'], ['blue', 'Blue']] },
+      { k: 'opacity',  label: 'Opacity',    min: 0.1, max: 1, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+    ],
+    defaults: {
+      scan: 0.35, spacing: 4, mask: true, vignette: 0.5, corners: 0.5, flicker: 0.3, roll: true, noise: 0.15,
+      tint: 'none', opacity: 1,
+    },
+
+    create(api) {
+      const { ctx, cfg } = api;
+      let scanPat = null, maskPat = null, noise = [];
+
+      function build() {
+        const s = api.scale;
+        // scanlines: one dark line per period
+        const p = Math.max(2, Math.round(cfg.spacing * s));
+        let c = document.createElement('canvas'); c.width = 4; c.height = p;
+        let g = c.getContext('2d');
+        const dark = Math.max(1, Math.round(p * 0.45));
+        g.fillStyle = '#000'; g.fillRect(0, 0, 4, dark);
+        scanPat = ctx.createPattern(c, 'repeat');
+        // phosphor stripes: red, green, blue columns
+        c = document.createElement('canvas'); c.width = 3; c.height = 1;
+        g = c.getContext('2d');
+        ['#ff0000', '#00ff00', '#0000ff'].forEach((col, i) => { g.fillStyle = col; g.fillRect(i, 0, 1, 1); });
+        maskPat = ctx.createPattern(c, 'repeat');
+        // static: a few tiles of random grey specks
+        noise = [];
+        for (let k = 0; k < 4; k++) {
+          c = document.createElement('canvas'); c.width = c.height = 256;
+          g = c.getContext('2d');
+          const img = g.createImageData(256, 256);
+          for (let i = 0; i < img.data.length; i += 4) {
+            const v = Math.random() * 255;
+            img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+            img.data[i + 3] = Math.random() < 0.5 ? Math.random() * 255 : 0;
+          }
+          g.putImageData(img, 0, 0);
+          noise.push(ctx.createPattern(c, 'repeat'));
+        }
+      }
+      build();
+
+      let rollY = 0;
+      return {
+        change(key) { if (key === 'spacing' || key === 'reset') build(); },
+        resize() { build(); },
+
+        frame(dt, t) {
+          const W = api.W, H = api.H, s = api.scale, op = cfg.opacity;
+
+          if (cfg.tint !== 'none') {
+            ctx.globalAlpha = 0.1 * op;
+            ctx.fillStyle = TINTS[cfg.tint]; ctx.fillRect(0, 0, W, H);
+          }
+          if (cfg.mask) {
+            ctx.globalAlpha = 0.07 * op;
+            ctx.save(); ctx.scale(Math.max(1, s * 1.5), 1);
+            ctx.fillStyle = maskPat; ctx.fillRect(0, 0, W, H);
+            ctx.restore();
+          }
+          if (cfg.scan > 0) {
+            ctx.globalAlpha = cfg.scan * 0.8 * op;
+            ctx.fillStyle = scanPat; ctx.fillRect(0, 0, W, H);
+          }
+          if (cfg.roll) {
+            rollY = (rollY + dt / 7) % 1.3;
+            const y = (rollY - 0.15) * H, bh = 0.14 * H;
+            const g = ctx.createLinearGradient(0, y, 0, y + bh);
+            g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, 'rgba(255,255,255,0.05)');
+            g.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.globalAlpha = op; ctx.fillStyle = g; ctx.fillRect(0, y, W, bh);
+          }
+          if (cfg.noise > 0) {
+            ctx.globalAlpha = cfg.noise * 0.22 * op;
+            ctx.save();
+            ctx.translate(-Math.random() * 256, -Math.random() * 256);
+            ctx.fillStyle = noise[(Math.random() * noise.length) | 0];
+            ctx.fillRect(0, 0, W + 256, H + 256);
+            ctx.restore();
+          }
+          if (cfg.flicker > 0) {
+            const f = (0.5 + 0.5 * Math.sin(t * 60)) * 0.5 + Math.random() * 0.5;
+            ctx.globalAlpha = cfg.flicker * 0.06 * f * op;
+            ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+          }
+          if (cfg.vignette > 0) {
+            const R = Math.hypot(W, H) / 2;
+            const g = ctx.createRadialGradient(W / 2, H / 2, R * 0.45, W / 2, H / 2, R);
+            g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.85)');
+            ctx.globalAlpha = cfg.vignette * op; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+          }
+          if (cfg.corners > 0) {
+            // black outside a rounded screen, with a soft inner edge
+            const r = cfg.corners * 0.09 * H, inset = cfg.corners * 6 * s;
+            ctx.globalAlpha = op;
+            ctx.fillStyle = '#000';
+            ctx.beginPath();
+            ctx.rect(0, 0, W, H);
+            ctx.roundRect(inset, inset, W - inset * 2, H - inset * 2, r);
+            ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 18 * s;
+            ctx.fill('evenodd');
+            ctx.shadowBlur = 0; ctx.shadowColor = 'transparent';
+          }
+        },
+      };
+    },
+  });
+})();
+</script>
+</body>
+</html>

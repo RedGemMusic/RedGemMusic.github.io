@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Snow Fall</title>
+<!--
+  Snow Fall overlay for OBS / Streamlabs browser sources (1920x1080, transparent).
+  Needs overlay.js, tumble.js and overlay.css beside it. Petal Fall's motion with soft
+  flakes: most are glowing dots, a few nearer ones are six-armed crystals that turn.
+
+  URL params (all optional): count, speed, dir, size, sway, spin, gust, opacity, colors
+  (as petal-fall.html). ?config shows the settings panel; C toggles it.
+-->
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<script src="overlay.js"></script>
+<script src="tumble.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  const PALETTES = {
+    'Snow':       [['#ffffff', 6], ['#e8f2ff', 3]],
+    'Icy':        [['#e3f4ff', 4], ['#b9e2ff', 3], ['#ffffff', 2]],
+    'Ash':        [['#bfbfbf', 4], ['#8c8c8c', 3], ['#e0e0e0', 2], ['#5f5f5f', 1]],
+    'Moonlit':    [['#ffffff', 4], ['#d9d4ff', 3], ['#b8c8ff', 2]],
+  };
+
+  Tumble.run({
+    name: 'Snow Fall',
+    storeKey: 'snowFall.v1',
+    accent: { main: '#b9e2ff', strong: '#4f8fc0', hover: '#5fa0d2' },
+    palettes: PALETTES,
+    defaults: {
+      count: 300, speed: 0.6, dir: 8, size: 1, sway: 0.8, spin: 0.4, gust: 0.5, opacity: 0.9,
+      colors: Overlay.toColors(PALETTES['Snow']),
+    },
+    baseSize: 12, baseSway: 30, flutter: false,
+    sprite: {
+      w: 64, h: 64, variants: 6,      // 5 soft dots to 1 crystal
+      draw(g, w, h, hex, variant) {
+        if (variant < 5) {
+          const r = g.createRadialGradient(0, 0, 0, 0, 0, w / 2);
+          r.addColorStop(0, hex); r.addColorStop(0.35, hex);
+          r.addColorStop(0.6, hex + '88'); r.addColorStop(1, hex + '00');
+          g.fillStyle = r;
+          g.beginPath(); g.arc(0, 0, w / 2, 0, Math.PI * 2); g.fill();
+          return;
+        }
+        g.strokeStyle = hex; g.lineCap = 'round'; g.lineWidth = 3.2;
+        g.shadowColor = hex; g.shadowBlur = 4;
+        g.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = i * Math.PI / 3, c = Math.cos(a), s = Math.sin(a), R = w * 0.46;
+          g.moveTo(0, 0); g.lineTo(c * R, s * R);
+          for (const f of [0.5, 0.75]) {
+            const bx = c * R * f, by = s * R * f, l = R * (f === 0.5 ? 0.3 : 0.2);
+            for (const d of [-0.9, 0.9]) {
+              g.moveTo(bx, by); g.lineTo(bx + Math.cos(a + d) * l, by + Math.sin(a + d) * l);
+            }
+          }
+        }
+        g.stroke();
+      },
+    },
+  });
+})();
+</script>
+</body>
+</html>

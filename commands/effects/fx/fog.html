@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fog</title>
+<!--
+  Fog overlay for OBS / Streamlabs browser sources (1920x1080, transparent).
+  Needs overlay.js and overlay.css beside it. Banks of mist drift sideways in three
+  layers (nearer = faster), thickest at the edge they hang from, slowly breathing.
+
+  URL params (all optional; ?config shows the settings panel, C toggles it):
+    density  how thick                 0 – 1
+    speed    drift speed               0 – 3
+    dir      drift direction           right | left
+    height   how far the fog reaches   0.1 – 1 (fraction of the screen)
+    place    where it hangs            hudbar = just above the music HUD's info bar (keeps the
+                                       HUD readable), bottom | top | full (the whole screen)
+    opacity  overall opacity           0.1 – 1
+    colors   hex:weight list
+-->
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<script src="overlay.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  const PALETTES = {
+    'Mist':        [['#dfe6ee', 4], ['#c8d2de', 3]],
+    'Swamp':       [['#a9c4a0', 4], ['#8aa88a', 3], ['#c6d9b0', 2]],
+    'Haunted':     [['#b9a0d9', 4], ['#8f86c4', 3], ['#d6c8ee', 2]],
+    'Night':       [['#8a93b8', 4], ['#6b7599', 3]],
+    'Smoke':       [['#9a9a9a', 4], ['#7a7a7a', 3], ['#bdbdbd', 2]],
+    'Blood moon':  [['#c47a7a', 4], ['#9a5050', 3]],
+  };
+
+  Overlay.run({
+    name: 'Fog',
+    storeKey: 'fog.v1',
+    accent: { main: '#aab8c8', strong: '#5f6f82', hover: '#6f8096' },
+    fields: [
+      { k: 'density', label: 'Thickness', min: 0,   max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { k: 'speed',   label: 'Drift speed', min: 0, max: 3,   step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'dir',     label: 'Drifts',    type: 'choice', options: [['right', 'To the right'], ['left', 'To the left']] },
+      { k: 'height',  label: 'Reach',     min: 0.1, max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { k: 'place',   label: 'Hangs at',  type: 'choice',
+        options: [['hudbar', 'Above the info bar'], ['bottom', 'Bottom'], ['top', 'Top'], ['full', 'Whole screen']] },
+      { k: 'opacity', label: 'Opacity',   min: 0.1, max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+    ],
+    palettes: PALETTES,
+    defaults: {
+      density: 0.45, speed: 1, dir: 'right', height: 0.35, place: 'hudbar', opacity: 0.7,
+      colors: Overlay.toColors(PALETTES['Mist']),
+    },
+
+    create(api) {
+      const { ctx, cfg, rand } = api;
+
+      // one soft cloud bank per colour (a cluster of radial blobs, wider than tall)
+      const sprites = new Map();
+      function sprite(hex) {
+        let s = sprites.get(hex);
+        if (s) return s;
+        s = document.createElement('canvas'); s.width = 512; s.height = 256;
+        const g = s.getContext('2d');
+        for (let i = 0; i < 26; i++) {
+          const x = rand(110, 402), y = rand(90, 166), r = rand(55, 110);
+          const rg = g.createRadialGradient(x, y, 0, x, y, r);
+          rg.addColorStop(0, hex + '26'); rg.addColorStop(0.6, hex + '12'); rg.addColorStop(1, hex + '00');
+          g.fillStyle = rg; g.fillRect(0, 0, 512, 256);
+        }
+        sprites.set(hex, s);
+        return s;
+      }
+
+      const MAX = 70;
+      const banks = [];
+      for (let i = 0; i < MAX; i++) {
+        banks.push({ x: rand(-0.3, 1.3), u: Math.random(), z: [0.4, 0.7, 1][i % 3], w: rand(0.5, 1.1),
+                     ph: rand(0, 100), color: null });
+      }
+      const recolor = () => banks.forEach(b => { b.color = api.pickColor(); });
+      recolor();
+
+      const edge = () => api.H - 310 * api.scale;   // top of the info bar: 1080 - (5 + 305)
+
+      // u (0..1, 0 = the edge the fog hangs from) -> y on screen
+      function yOf(u) {
+        const H = api.H, reach = cfg.height * H;
+        const d = Math.pow(u, 1.6) * reach;            // most banks near the edge
+        if (cfg.place === 'top') return d;
+        if (cfg.place === 'full') return u * H;
+        if (cfg.place === 'hudbar') return edge() - d * 0.85;
+        return H - d;
+      }
+
+      return {
+        change(key) { if (key === 'colors' || key === 'reset') recolor(); },
+
+        frame(dt, t) {
+          const W = api.W, H = api.H, s = api.scale;
+          const n = Math.round(cfg.density * MAX);
+          const sign = cfg.dir === 'left' ? -1 : 1;
+          for (let i = 0; i < n; i++) {
+            const b = banks[i];
+            b.x += sign * cfg.speed * 0.012 * b.z * dt * (1 + 0.3 * api.gustAt(t * 0.5 + b.ph));
+            if (b.x > 1.35) b.x -= 1.7; else if (b.x < -0.35) b.x += 1.7;
+            const bw = b.w * 900 * s * (0.6 + 0.6 * b.z), bh = bw * 0.5;
+            const breathe = 0.75 + 0.25 * Math.sin(t * 0.25 + b.ph);
+            ctx.globalAlpha = cfg.opacity * breathe * (0.6 + 0.4 * b.z) * Math.min(1, 0.6 + cfg.density);
+            ctx.drawImage(sprite(b.color), b.x * W - bw / 2, yOf(b.u) - bh / 2, bw, bh);
+          }
+          // a faint even wash along the edge, so the fog has a body between banks
+          if (cfg.place !== 'full') {
+            const reach = cfg.height * H * 0.8;
+            const top = cfg.place === 'top', from = top ? 0 : cfg.place === 'hudbar' ? edge() : H;
+            const to = top ? reach : from - reach;
+            const g = ctx.createLinearGradient(0, from, 0, to);
+            g.addColorStop(0, cfg.colors[0].c + '55'); g.addColorStop(1, cfg.colors[0].c + '00');
+            ctx.globalAlpha = cfg.opacity * cfg.density;
+            ctx.fillStyle = g;
+            ctx.fillRect(0, Math.min(from, to), W, reach);
+          }
+        },
+      };
+    },
+  });
+})();
+</script>
+</body>
+</html>

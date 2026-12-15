@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sparkles</title>
+<!--
+  Sparkles overlay for OBS / Streamlabs browser sources (1920x1080, transparent).
+  Needs overlay.js and overlay.css beside it. Four-pointed glints appear, swell, turn a
+  little and fade, drifting slowly upward.
+
+  URL params (all optional; ?config shows the settings panel, C toggles it):
+    count    sparkles at once          0 – 300
+    size     sparkle size multiplier   0.3 – 3
+    speed    how fast they twinkle     0.3 – 3
+    drift    upward float              0 – 2
+    glow     halo around each sparkle  0 – 2
+    area     where they appear         screen = anywhere, above = above the info bar,
+                                       art = around the album art
+    opacity  overall opacity           0.1 – 1
+    colors   hex:weight list
+-->
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<script src="overlay.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  const PALETTES = {
+    'Gold':      [['#ffd54f', 4], ['#fff1b8', 3], ['#ffffff', 2], ['#ffb300', 1]],
+    'Starlight': [['#ffffff', 5], ['#d8ecff', 3], ['#fff6d8', 2]],
+    'Rainbow':   [['#ff6b6b', 2], ['#ffd93d', 2], ['#6bff8f', 2], ['#6bc8ff', 2], ['#c86bff', 2]],
+    'Fairy':     [['#ffb3e6', 4], ['#e0c3ff', 3], ['#ffffff', 2], ['#b3f0ff', 1]],
+    'Mithril':   [['#a5cdff', 4], ['#ffffff', 3], ['#d8ecff', 2]],
+    'Emerald':   [['#6dff9e', 4], ['#d4ffe0', 3], ['#2ed47a', 1]],
+  };
+
+  Overlay.run({
+    name: 'Sparkles',
+    storeKey: 'sparkles.v1',
+    accent: { main: '#ffd54f', strong: '#b88a00', hover: '#cf9c00' },
+    fields: [
+      { k: 'count',   label: 'Amount',   min: 0,   max: 300, step: 1,    fmt: v => String(v) },
+      { k: 'size',    label: 'Size',     min: 0.3, max: 3,   step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'speed',   label: 'Twinkle speed', min: 0.3, max: 3, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'drift',   label: 'Float up', min: 0,   max: 2,   step: 0.05, fmt: v => v.toFixed(2) },
+      { k: 'glow',    label: 'Glow',     min: 0,   max: 2,   step: 0.05, fmt: v => v.toFixed(2) },
+      { k: 'area',    label: 'Where',    type: 'choice',
+        options: [['screen', 'Whole screen'], ['above', 'Above the info bar'], ['art', 'Around the album art']] },
+      { k: 'opacity', label: 'Opacity',  min: 0.1, max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+    ],
+    palettes: PALETTES,
+    defaults: {
+      count: 50, size: 1, speed: 1, drift: 0.4, glow: 1, area: 'screen', opacity: 1,
+      colors: Overlay.toColors(PALETTES['Gold']),
+    },
+
+    create(api) {
+      const { ctx, cfg, rand } = api;
+      const SPR = 96;
+      const stars = new Map(), halos = new Map();
+      function star(hex) {
+        let s = stars.get(hex);
+        if (s) return s;
+        s = document.createElement('canvas'); s.width = s.height = SPR;
+        const g = s.getContext('2d'), c = SPR / 2;
+        g.translate(c, c);
+        const ray = (len, w) => {
+          g.beginPath();
+          for (let i = 0; i < 4; i++) {
+            const a = i * Math.PI / 2;
+            g.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+            g.quadraticCurveTo(0, 0, Math.cos(a + Math.PI / 4) * w, Math.sin(a + Math.PI / 4) * w);
+          }
+          g.closePath();
+        };
+        g.fillStyle = hex; g.shadowColor = hex; g.shadowBlur = 6;
+        ray(c - 4, 4); g.fill();
+        g.rotate(Math.PI / 4); g.globalAlpha = 0.55; ray((c - 4) * 0.45, 2); g.fill();
+        g.globalAlpha = 1; g.shadowBlur = 0;
+        const r = g.createRadialGradient(0, 0, 0, 0, 0, c * 0.22);
+        r.addColorStop(0, '#ffffff'); r.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = r; g.fillRect(-c, -c, SPR, SPR);
+        stars.set(hex, s);
+        return s;
+      }
+      function halo(hex) {
+        let s = halos.get(hex);
+        if (s) return s;
+        s = document.createElement('canvas'); s.width = s.height = 64;
+        const g = s.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+        r.addColorStop(0, hex + '70'); r.addColorStop(1, hex + '00');
+        g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+        halos.set(hex, s);
+        return s;
+      }
+
+      function place(p) {
+        const s = api.scale, W = api.W, H = api.H;
+        if (cfg.area === 'above') { p.x = rand(0, W); p.y = rand(0, H - 330 * s); }
+        else if (cfg.area === 'art') {
+          // a ring around the album art (275 px square at 20, 785 on a 1080p frame)
+          const a = rand(0, Math.PI * 2), d = rand(150, 230) * s;
+          p.x = 157 * s + Math.cos(a) * d;
+          p.y = 922 * s + Math.sin(a) * d;
+        } else { p.x = rand(0, W); p.y = rand(0, H); }
+      }
+
+      function spawn(p, staggered) {
+        p.life = rand(0.9, 2.2);
+        p.age = staggered ? rand(-p.life, p.life) : 0;          // stagger at start
+        p.sz = rand(0.5, 1.3) * (Math.random() < 0.12 ? 1.7 : 1);
+        p.rot = rand(0, Math.PI / 2); p.spin = rand(-0.6, 0.6);
+        p.color = api.pickColor();
+        place(p);
+        return p;
+      }
+
+      const sparks = [];
+      function syncCount() {
+        const need = Math.round(cfg.count) - sparks.length;
+        for (let i = 0; i < need; i++) sparks.push(spawn({}, true));
+      }
+      syncCount();
+
+      return {
+        change(key) {
+          if (key === 'count' || key === 'reset') syncCount();
+          if (key === 'colors' || key === 'reset') for (const p of sparks) p.color = api.pickColor();
+          if (key === 'area' || key === 'reset') for (const p of sparks) place(p);
+        },
+
+        frame(dt) {
+          const s = api.scale, target = Math.round(cfg.count);
+          ctx.globalCompositeOperation = 'lighter';
+          for (let i = 0; i < sparks.length; i++) {
+            const p = sparks[i];
+            p.age += dt * cfg.speed;
+            if (p.age >= p.life) {
+              if (sparks.length > target) { sparks[i] = sparks[sparks.length - 1]; sparks.pop(); i--; continue; }
+              spawn(p, false);
+            }
+            if (p.age < 0) continue;
+            p.y -= cfg.drift * 18 * s * dt;
+            p.rot += p.spin * dt * cfg.speed;
+            const k = p.age / p.life;
+            const env = Math.pow(Math.sin(Math.PI * k), 1.6);       // swell, then fade
+            const R = 15 * cfg.size * s * p.sz * (0.3 + 0.7 * env);
+            if (cfg.glow > 0) {
+              const hr = R * (1.2 + cfg.glow);
+              ctx.globalAlpha = cfg.opacity * env * Math.min(1, cfg.glow);
+              ctx.setTransform(1, 0, 0, 1, 0, 0);
+              ctx.drawImage(halo(p.color), p.x - hr, p.y - hr, hr * 2, hr * 2);
+            }
+            ctx.globalAlpha = cfg.opacity * env;
+            const c = Math.cos(p.rot), sn = Math.sin(p.rot), sc = R * 2 / SPR;
+            ctx.setTransform(c * sc, sn * sc, -sn * sc, c * sc, p.x, p.y);
+            ctx.drawImage(star(p.color), -SPR / 2, -SPR / 2);
+          }
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalCompositeOperation = 'source-over';
+        },
+      };
+    },
+  });
+})();
+</script>
+</body>
+</html>
