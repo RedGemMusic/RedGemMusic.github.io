@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>🎆 Stream Effects</title>
+    <!-- Stream Effects tester. Linked ONLY from the !effect row of the Chat Commands page
+         (moderator section); not from the landing page, and noindex.
+         fx/ holds COPIES of the stream's effect files from beefweb.root\Overlays
+         (overlay.js, overlay.css, petal-fall.html, rain-fall.html, effects.json): when an
+         effect changes or one is added there, copy it here too, or the preview drifts from
+         what the stream shows. The HUD sample (tier border, aura, shine, mithril fire) is
+         copied from music-hud.html. The shorthand it makes is what the chatbot's !effect
+         (EffectManager) reads. Every viewer-facing word is approved by the owner. -->
+    <style>
+        @property --shine { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+        @keyframes border-shine { to { --shine: 360deg; } }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+            background: #1a1a1a; color: #e0e0e0; padding: 20px 16px 40px; line-height: 1.4;
+        }
+        a { color: #4a9eff; text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        .container { max-width: 1400px; margin: 0 auto; }
+        .crumbs { font-size: 14px; color: #888; margin-bottom: 14px; }
+        .crumbs a { color: #888; }
+        .crumbs a:hover { color: #fff; text-decoration: none; }
+        .crumbs .sep { margin: 0 6px; }
+        h1 { color: #fff; margin-bottom: 10px; }
+        .intro { color: #aaa; margin-bottom: 20px; max-width: 900px; }
+        h2 { color: #fff; font-size: 15px; margin: 0 0 10px; letter-spacing: .04em; text-transform: uppercase; }
+        code { font-family: Consolas, 'Courier New', monospace; font-size: 14px; color: #fff; }
+
+        .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+        @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+        .card { background: #2a2a2a; border-radius: 8px; padding: 14px 16px; }
+        .stack { display: grid; gap: 16px; min-width: 0; }
+
+        /* ---- the stage: the stream's 1920x1080 frame, scaled to fit ---- */
+        #stageWrap { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: #0a1322; }
+        #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
+        #fxFrame { position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; background: transparent;
+                   pointer-events: none; z-index: 5; }
+
+        /* HUD sample, laid out like music-hud.html */
+        #hudBar { position: absolute; left: 5px; top: 770px; width: 1910px; height: 305px;
+                  background: rgba(30, 40, 60, 0.4); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.3); }
+        #hudFire { position: absolute; left: -40px; top: 625px; width: 465px; height: 465px; pointer-events: none; }
+        #hudArt { position: absolute; left: 20px; top: 785px; width: 275px; height: 275px; border-radius: 8px;
+                  background: linear-gradient(135deg, #5b1622, #9a3b32 60%, #d6b25e); box-shadow: 0 8px 32px rgba(0,0,0,0.6); }
+        .hudtext { position: absolute; color: #fff; font-family: 'Segoe UI', Tahoma, sans-serif; white-space: nowrap;
+                   text-shadow: 0 0 2px #000, 0 0 3px #000, 0 2px 5px rgba(0,0,0,0.95), 0 0 10px rgba(0,0,0,0.9); }
+
+        #hudBorder {
+            position: absolute; left: 10px; top: 775px; width: 295px; height: 295px;
+            --ring: 3px; border: var(--ring) solid rgba(255,255,255,0.3); border-radius: 12px;
+        }
+        #hudBorder::before, #hudBorder::after {
+            content: ''; position: absolute; inset: calc(-1 * var(--ring)); border-radius: 12px; padding: var(--ring);
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0); -webkit-mask-composite: xor;
+            mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0); mask-composite: exclude; opacity: 0;
+        }
+        #hudBorder::after { background: conic-gradient(from var(--shine), transparent 0deg,
+            var(--shine-color, transparent) var(--shine-peak, 14deg), transparent var(--shine-end, 30deg), transparent 360deg); }
+        #hudBorder::before { background: conic-gradient(from calc(var(--shine) + 180deg), transparent 0deg,
+            var(--shine-color, transparent) var(--shine-peak, 14deg), transparent var(--shine-end, 30deg), transparent 360deg); }
+        #hudBorder.tier-bronze { border-color: rgba(205, 127, 50, 0.85); --shine-color: rgba(255, 224, 186, 0.95); }
+        #hudBorder.tier-silver { border-color: rgba(216, 220, 228, 0.85); --shine-color: rgba(255,255,255,0.95); animation: aura-silver 2.4s ease-in-out infinite; }
+        #hudBorder.tier-gold   { border-color: rgba(255, 215, 0, 0.85); --shine-color: rgba(255, 244, 200, 0.95); animation: aura-gold 2.4s ease-in-out infinite; }
+        #hudBorder.tier-mithril { border-color: rgba(165, 205, 255, 0.95); --shine-color: #fff; --shine-peak: 22deg; --shine-end: 46deg;
+                                  animation: aura-mithril 2.4s ease-in-out infinite; }
+        #hudBorder.tier-bronze::after, #hudBorder.tier-silver::after, #hudBorder.tier-gold::after, #hudBorder.tier-mithril::after,
+        #hudBorder.tier-gold::before, #hudBorder.tier-mithril::before { opacity: 1; animation: border-shine 3s linear infinite; }
+        @keyframes aura-silver {
+            0%, 100% { box-shadow: 0 0 14px rgba(210,220,235,.45), 0 0 36px rgba(200,212,230,.25), 0 0 64px rgba(190,205,225,.12); }
+            50%      { box-shadow: 0 0 20px rgba(210,220,235,.70), 0 0 52px rgba(200,212,230,.40), 0 0 90px rgba(190,205,225,.22); }
+        }
+        @keyframes aura-gold {
+            0%, 100% { box-shadow: 0 0 20px rgba(255,205,60,.60), 0 0 50px rgba(255,195,40,.36), 0 0 90px rgba(255,185,30,.18); }
+            50%      { box-shadow: 0 0 30px rgba(255,212,85,.90), 0 0 74px rgba(255,200,50,.58), 0 0 128px rgba(255,190,40,.32); }
+        }
+        @keyframes aura-mithril {
+            0%, 100% { box-shadow: 0 0 24px rgba(150,200,255,.70), 0 0 62px rgba(130,185,255,.42), 0 0 112px rgba(110,175,255,.22); }
+            50%      { box-shadow: 0 0 38px rgba(165,212,255,1), 0 0 94px rgba(140,195,255,.66), 0 0 160px rgba(120,180,255,.38); }
+        }
+
+        /* ---- controls ---- */
+        .row { display: grid; grid-template-columns: 96px 1fr 58px; align-items: center; gap: 8px; margin: 7px 0; font-size: 14px; }
+        .row > label { color: #ccc; }
+        .row output { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; color: #fff; }
+        .row.wide > :nth-child(2) { grid-column: 2 / 4; }
+        select, input[type=text], input[type=number] {
+            background: #1a1a1a; color: #e0e0e0; border: 1px solid #444; border-radius: 6px; padding: 5px 7px;
+            font: 14px -apple-system, 'Segoe UI', Arial, sans-serif; width: 100%;
+        }
+        input[type=range] { width: 100%; accent-color: #ff8c42; }
+        input[type=checkbox] { accent-color: #ff8c42; width: 16px; height: 16px; justify-self: start; }
+        button {
+            background: #3a3a3a; color: #e0e0e0; border: 1px solid #4a4a4a; border-radius: 6px; padding: 6px 12px;
+            font: 14px -apple-system, 'Segoe UI', Arial, sans-serif; cursor: pointer;
+        }
+        button:hover { background: #454545; }
+        button.primary { background: #c0582a; border-color: #d96a38; color: #fff; }
+        button.primary:hover { background: #d96a38; }
+        .muted { color: #999; font-size: 13px; }
+        .topbar { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+
+        /* background colour pad: hue across, brightness down */
+        #pad { position: relative; width: 100%; height: 120px; border-radius: 6px; cursor: crosshair; touch-action: none;
+               background: linear-gradient(to bottom, transparent, #000), linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+        #padDot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+                  border: 2px solid #fff; box-shadow: 0 0 0 1px #000; pointer-events: none; }
+        .swatch { width: 28px; height: 28px; border-radius: 6px; border: 1px solid #555; }
+
+        #panel h3 { font-size: 13px; color: #aaa; text-transform: uppercase; letter-spacing: .06em; margin: 16px 0 6px; }
+        #panel h3:first-child { margin-top: 0; }
+        .crow { display: grid; grid-template-columns: 30px 1fr 40px 26px; gap: 6px; align-items: center; margin: 6px 0; }
+        .crow input[type=color] { width: 30px; height: 26px; padding: 0; border: 1px solid #555; border-radius: 5px; background: none; }
+        .crow .pct { text-align: right; font-size: 12px; color: #ccc; font-variant-numeric: tabular-nums; }
+        .crow button { padding: 0; height: 26px; }
+        .bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin: 6px 0; }
+        .bar span { display: block; height: 100%; }
+
+        #out { display: grid; gap: 8px; }
+        #shorthand { font: 14px Consolas, 'Courier New', monospace; color: #fff; background: #1a1a1a; border: 1px solid #555;
+                     border-radius: 6px; padding: 10px; word-break: break-all; min-height: 42px; }
+        .warn { color: #ffb347; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <nav class="crumbs"><a href="../../">RedGemMusic</a><span class="sep">›</span><a href="../">Commands</a><span class="sep">›</span>Stream Effects</nav>
+    <h1>🎆 Stream Effects</h1>
+    <p class="intro">Try an effect on a sample of the stream, tweak it until it looks right, then copy the command it makes
+        and send it in chat while the song is playing (add p# for an earlier song). The command replaces any effect the song already has.</p>
+
+    <div class="layout">
+        <div class="stack">
+            <div class="card topbar">
+                <div>
+                    <h2>Song tier</h2>
+                    <select id="tier">
+                        <option value="">Unranked</option>
+                        <option value="tier-bronze">Bronze (top 10%)</option>
+                        <option value="tier-silver">Silver (top 6%)</option>
+                        <option value="tier-gold">Gold (top 3%)</option>
+                        <option value="tier-mithril">Mithril (top 1%)</option>
+                    </select>
+                </div>
+                <div>
+                    <h2>Effect</h2>
+                    <select id="effect"><option value="">None</option></select>
+                </div>
+                <div>
+                    <h2>Background</h2>
+                    <div id="pad"><div id="padDot"></div></div>
+                    <div class="row" style="grid-template-columns: 28px 1fr; margin-top: 8px">
+                        <div class="swatch" id="swatch"></div>
+                        <input type="text" id="hex" maxlength="7" spellcheck="false" aria-label="Background colour (hex)">
+                    </div>
+                </div>
+            </div>
+
+            <div id="stageWrap">
+                <div id="stage">
+                    <div id="hudBar"></div>
+                    <canvas id="hudFire" width="465" height="465"></canvas>
+                    <div id="hudArt"></div>
+                    <div id="hudBorder"></div>
+                    <div class="hudtext" style="left:325px; top:862px; font-size:24px">Requested by: You</div>
+                    <div class="hudtext" style="left:325px; top:900px; font-size:40px; font-weight:700">Song Title</div>
+                    <div class="hudtext" style="left:325px; top:952px; font-size:30px; font-weight:700">Game Name</div>
+                    <div class="hudtext" style="left:325px; top:1000px; font-size:30px; font-weight:700">1:23 / 3:45</div>
+                    <div class="hudtext" style="right:20px; top:960px; font-size:30px; font-weight:700">Community Rating</div>
+                    <iframe id="fxFrame" title="Effect preview" allowtransparency="true" tabindex="-1"></iframe>
+                </div>
+            </div>
+
+            <div class="card" id="out">
+                <h2>Command</h2>
+                <div id="shorthand"></div>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+                    <button class="primary" id="copy">Copy command</button>
+                    <span class="muted" id="count"></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" id="panel">
+            <p class="muted">Pick an effect to see its options here.</p>
+        </div>
+    </div>
+</div>
+
+<script>
+(() => {
+    'use strict';
+    const $ = id => document.getElementById(id);
+    const CHAT_LIMIT = 200;      // YouTube chat message limit
+    const DEFAULT_FADE = 2.5;    // the switcher's default fade
+
+    // ---------- stage scaling ----------
+    const wrap = $('stageWrap'), stage = $('stage');
+    const fit = () => { stage.style.transform = `scale(${wrap.clientWidth / 1920})`; };
+    new ResizeObserver(fit).observe(wrap); fit();
+
+    // ---------- background colour: hue across the pad, brightness down it ----------
+    let hue = 215, bright = 0.2;
+    const hsvHex = (h, s, v) => {
+        const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+        return '#' + [f(5), f(3), f(1)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+    };
+    function setBg(hex, fromPad) {
+        wrap.style.background = hex; $('swatch').style.background = hex;
+        if (document.activeElement !== $('hex')) $('hex').value = hex;
+        if (!fromPad) {   // move the dot to roughly where this colour sits
+            const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+            const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+            let h = 0;
+            if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+            hue = (h * 60 + 360) % 360; bright = mx;
+        }
+        $('padDot').style.left = (hue / 360 * 100) + '%';
+        $('padDot').style.top = ((1 - bright) * 100) + '%';
+    }
+    function padAt(e) {
+        const r = $('pad').getBoundingClientRect();
+        hue = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 360;
+        bright = 1 - Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+        setBg(hsvHex(hue, 1, bright), true);
+    }
+    $('pad').addEventListener('pointerdown', e => { $('pad').setPointerCapture(e.pointerId); padAt(e); });
+    $('pad').addEventListener('pointermove', e => { if (e.buttons) padAt(e); });
+    $('hex').addEventListener('input', () => {
+        let v = $('hex').value.trim().replace(/^#?/, '#');
+        if (/^#[0-9a-f]{3}$/i.test(v)) v = '#' + v.slice(1).split('').map(c => c + c).join('');
+        if (/^#[0-9a-f]{6}$/i.test(v)) setBg(v.toLowerCase(), false);
+    });
+    setBg('#0a1322', false);
+
+    // ---------- song tier (and the mithril fire, as on the HUD) ----------
+    $('tier').addEventListener('change', () => {
+        $('hudBorder').className = $('tier').value;
+        fire.setActive($('tier').value === 'tier-mithril');
+    });
+
+    // ---------- effect + its options ----------
+    let effects = {}, current = null;     // current: { key, fx, def, win }
+    const timing = { start: '', end: '', fadeIn: DEFAULT_FADE, fadeOut: DEFAULT_FADE };
+
+    fetch('fx/effects.json', { cache: 'no-store' }).then(r => r.json()).then(j => {
+        effects = j.effects || {};
+        for (const [key, e] of Object.entries(effects)) {
+            const o = document.createElement('option');
+            o.value = key; o.textContent = e.name || key;
+            $('effect').append(o);
+        }
+    });
+
+    $('effect').addEventListener('change', () => {
+        const key = $('effect').value;
+        current = null;
+        if (!key) { $('fxFrame').removeAttribute('src'); renderPanel(); update(); return; }
+        $('fxFrame').onload = () => {
+            const win = $('fxFrame').contentWindow;
+            if (!win.overlay) return;
+            current = { key, fx: effects[key], def: win.overlay.def, win };
+            renderPanel(); update();
+        };
+        $('fxFrame').src = 'fx/' + effects[key].file;
+    });
+
+    const typeOf = f => f.type || 'range';
+    const cfg = () => current.win.overlay.cfg;
+
+    function renderPanel() {
+        const panel = $('panel');
+        panel.innerHTML = '';
+        if (!current) { panel.innerHTML = '<p class="muted">Pick an effect to see its options here.</p>'; return; }
+        const { def } = current;
+        const h = document.createElement('h3'); h.textContent = (current.fx.name || current.key) + ' options';
+        panel.append(h);
+
+        for (const f of def.fields) {
+            const row = document.createElement('div');
+            row.className = 'row';
+            const t = typeOf(f), id = 'opt_' + f.k;
+            const label = document.createElement('label'); label.htmlFor = id; label.textContent = f.label;
+            row.append(label);
+            let input;
+            if (t === 'toggle') {
+                input = document.createElement('input'); input.type = 'checkbox'; input.checked = !!cfg()[f.k];
+                input.addEventListener('change', () => { current.win.overlay.set(f.k, input.checked); update(); });
+                row.append(input);
+            } else if (t === 'choice') {
+                row.classList.add('wide');
+                input = document.createElement('select');
+                for (const [v, l] of f.options) { const o = document.createElement('option'); o.value = v; o.textContent = l; input.append(o); }
+                input.value = cfg()[f.k];
+                input.addEventListener('change', () => { current.win.overlay.set(f.k, input.value); update(); });
+                row.append(input);
+            } else {
+                input = document.createElement('input'); input.type = 'range';
+                input.min = f.min; input.max = f.max; input.step = f.step; input.value = cfg()[f.k];
+                const out = document.createElement('output');
+                const show = () => { out.textContent = f.fmt ? f.fmt(cfg()[f.k]) : cfg()[f.k]; };
+                input.addEventListener('input', () => { current.win.overlay.set(f.k, parseFloat(input.value)); show(); update(); });
+                input.addEventListener('dblclick', () => { current.win.overlay.set(f.k, def.defaults[f.k]); input.value = cfg()[f.k]; show(); update(); });
+                row.append(input, out); show();
+            }
+            input.id = id;
+            panel.append(row);
+        }
+
+        if (def.palettes) renderColors(panel);
+
+        const ht = document.createElement('h3'); ht.textContent = 'When it plays';
+        panel.append(ht);
+        const timeRow = (label, key, ph) => {
+            const row = document.createElement('div'); row.className = 'row wide';
+            const l = document.createElement('label'); l.textContent = label;
+            const i = document.createElement('input'); i.type = 'text'; i.placeholder = ph; i.value = timing[key];
+            i.addEventListener('input', () => { timing[key] = i.value.trim(); update(); });
+            row.append(l, i); panel.append(row);
+        };
+        timeRow('Start', 'start', 'm:ss (blank = song start)');
+        timeRow('End', 'end', 'm:ss (blank = song end)');
+        const fadeRow = (label, key) => {
+            const row = document.createElement('div'); row.className = 'row';
+            const l = document.createElement('label'); l.textContent = label;
+            const i = document.createElement('input'); i.type = 'range'; i.min = 0; i.max = 10; i.step = 0.5; i.value = timing[key];
+            const o = document.createElement('output'); o.textContent = timing[key] + 's';
+            i.addEventListener('input', () => { timing[key] = parseFloat(i.value); o.textContent = timing[key] + 's'; update(); });
+            row.append(l, i, o); panel.append(row);
+        };
+        fadeRow('Fade in', 'fadeIn');
+        fadeRow('Fade out', 'fadeOut');
+        const reset = document.createElement('button');
+        reset.textContent = 'Reset options'; reset.style.marginTop = '12px';
+        reset.addEventListener('click', () => {
+            for (const f of def.fields) current.win.overlay.set(f.k, def.defaults[f.k]);
+            if (def.palettes) current.win.overlay.set('colors', def.defaults.colors);
+            Object.assign(timing, { start: '', end: '', fadeIn: DEFAULT_FADE, fadeOut: DEFAULT_FADE });
+            renderPanel(); update();
+        });
+        panel.append(reset);
+    }
+
+    function renderColors(panel) {
+        const { def } = current;
+        const h = document.createElement('h3'); h.textContent = 'Colours';
+        panel.append(h);
+        const preset = document.createElement('select');
+        preset.innerHTML = '<option value="">Load a palette…</option>' +
+            Object.keys(def.palettes).map(n => `<option>${n}</option>`).join('');
+        panel.append(preset);
+        const barEl = document.createElement('div'); barEl.className = 'bar';
+        const list = document.createElement('div');
+        const add = document.createElement('button'); add.textContent = '+ Colour';
+        panel.append(barEl, list, add);
+
+        const colors = () => cfg().colors.map(x => ({ ...x }));
+        const push = cs => { current.win.overlay.set('colors', cs); draw(); update(); };
+        function draw() {
+            const cs = cfg().colors, total = cs.reduce((s, x) => s + x.w, 0) || 1;
+            barEl.innerHTML = cs.map(x => `<span style="background:${x.c};width:${x.w / total * 100}%"></span>`).join('');
+            list.innerHTML = '';
+            cs.forEach((x, i) => {
+                const row = document.createElement('div'); row.className = 'crow';
+                row.innerHTML = `<input type="color" value="${x.c}" aria-label="Colour"><input type="range" min="0" max="10" step="0.5" value="${x.w}" aria-label="Amount">` +
+                    `<span class="pct">${Math.round(x.w / total * 100)}%</span><button title="Remove" aria-label="Remove">✕</button>`;
+                const [pick, weight] = row.querySelectorAll('input');
+                pick.addEventListener('input', () => { const c = colors(); c[i].c = pick.value; push(c); });
+                weight.addEventListener('change', () => { const c = colors(); c[i].w = parseFloat(weight.value); push(c); });
+                row.querySelector('button').addEventListener('click', () => { const c = colors(); if (c.length > 1) { c.splice(i, 1); push(c); } });
+                list.append(row);
+            });
+        }
+        preset.addEventListener('change', () => {
+            const p = def.palettes[preset.value];
+            if (p) push(p.map(([c, w]) => ({ c, w })));
+            preset.value = '';
+        });
+        add.addEventListener('click', () => { const c = colors(); if (c.length < 12) { c.push({ c: '#ffffff', w: 1 }); push(c); } });
+        draw();
+    }
+
+    // ---------- the shorthand: only what differs from the effect's defaults ----------
+    const num = v => String(+(+v).toFixed(2));
+    const sameColors = (a, b) => a.length === b.length && a.every((x, i) => x.c === b[i].c && x.w === b[i].w);
+    function shorthand() {
+        if (!current) return '';
+        const { def, key } = current, c = cfg();
+        let head = key;
+        if (timing.start || timing.end) head += '@' + (timing.start || '0') + '-' + timing.end;
+        const parts = ['!effect', head];
+        if (timing.fadeIn !== DEFAULT_FADE || timing.fadeOut !== DEFAULT_FADE) {
+            parts.push('fade=' + (timing.fadeIn === timing.fadeOut ? num(timing.fadeIn) : num(timing.fadeIn) + '/' + num(timing.fadeOut)));
+        }
+        for (const f of def.fields) {
+            const v = c[f.k], d = def.defaults[f.k], t = typeOf(f);
+            if (t === 'toggle') { if (!!v !== !!d) parts.push(`${f.k}=${v ? 'on' : 'off'}`); }
+            else if (t === 'choice') { if (v !== d) parts.push(`${f.k}=${v}`); }
+            else if (Math.abs(v - d) > 1e-9) parts.push(`${f.k}=${num(v)}`);
+        }
+        if (def.palettes && !sameColors(c.colors, def.defaults.colors)) {
+            parts.push('colors=' + c.colors.map(x => x.c.slice(1) + ':' + num(x.w)).join(','));
+        }
+        return parts.join(' ');
+    }
+    const TIME_RE = /^(\d+:)?\d{1,2}(\.\d+)?$|^\d+(\.\d+)?$/;
+    function update() {
+        const s = shorthand();
+        $('shorthand').textContent = s || 'Pick an effect.';
+        $('copy').disabled = !s;
+        const bad = [timing.start, timing.end].filter(t => t && !TIME_RE.test(t));
+        $('count').className = 'muted' + (s.length > CHAT_LIMIT || bad.length ? ' warn' : '');
+        $('count').textContent = !s ? '' : bad.length ? 'Times look like 1:30 or 90.'
+            : s.length > CHAT_LIMIT ? `${s.length} / ${CHAT_LIMIT} characters: too long for chat. Use fewer colours or options.`
+            : `${s.length} / ${CHAT_LIMIT} characters`;
+    }
+    $('copy').addEventListener('click', async () => {
+        const s = shorthand();
+        try { await navigator.clipboard.writeText(s); $('copy').textContent = 'Copied!'; }
+        catch { $('copy').textContent = 'Select and copy above'; }
+        setTimeout(() => { $('copy').textContent = 'Copy command'; }, 1500);
+    });
+    update();
+
+    // ---------- mithril fire (same shader and settings as music-hud.html) ----------
+    const fire = (() => {
+        const SETTINGS = { amount: 0, height: 0.5, lean: 15, bright: 1 }, FADE_S = 1.5;
+        const canvas = $('hudFire'), gl = canvas.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false });
+        if (!gl) return { setActive() {} };
+        const FS = `precision highp float;
+            uniform vec2 res; uniform float t, lean, height, amount, bright, beat; uniform vec4 box; uniform float rad;
+            float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+            float noise(vec2 p){ vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f);
+                return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y); }
+            float fbm(vec2 p){ float v = 0., a = .5; for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= .5; } return v; }
+            float sdBox(vec2 p){ vec2 q = abs(p) - box.zw + rad; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - rad; }
+            void main(){
+                vec2 px = vec2(gl_FragCoord.x, res.y - gl_FragCoord.y), p = px - box.xy;
+                float sd = sdBox(p); vec2 e = vec2(1., 0.);
+                vec2 n = normalize(vec2(sdBox(p + e.xy) - sdBox(p - e.xy), sdBox(p + e.yx) - sdBox(p - e.yx)) + 1e-5);
+                float facing = dot(n, normalize(vec2(lean, -1.)));
+                float L = height * 125. * (0.2 + 0.8 * max(facing, 0.)) * (0.9 + 0.1 * beat);
+                vec2 uv = vec2(px.x + lean * px.y, px.y) / vec2(36., 80.); float tt = t * 1.25;
+                vec2 w = vec2(fbm(uv * 1.1 + vec2(0., tt * 0.9)), fbm(uv * 1.1 + vec2(5.2, tt * 0.9 + 1.3)));
+                float f = mix(fbm(uv + (w - .5) * 1.6 + vec2(0., tt * 1.7)), fbm(uv * 2.3 + vec2(3.1, tt * 2.6)), .3);
+                float base = sd >= 0. ? 1. - sd / L : 1. + sd / 9.;
+                float I = clamp((base * 1.05 + (f - .5) * 2.8 - .22 + (amount - 1.) * .3) * smoothstep(-.35, .25, base), 0., 1.2);
+                vec3 c = mix(vec3(.31, .51, .92), vec3(.59, .78, 1.), smoothstep(.3, .6, I));
+                c = mix(c, vec3(.75, .88, 1.), smoothstep(.65, .9, I)); c = mix(c, vec3(.95, .98, 1.), smoothstep(.95, 1.15, I));
+                float a = smoothstep(.3, .58, I) * (.5 + .5 * smoothstep(.58, 1., I)) * min(bright, 1.);
+                gl_FragColor = vec4(min(c, 1.) * a, a);
+            }`;
+        const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+        const prog = gl.createProgram();
+        gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }'));
+        gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+        gl.linkProgram(prog); gl.useProgram(prog);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        const aLoc = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(aLoc); gl.vertexAttribPointer(aLoc, 2, gl.FLOAT, false, 0, 0);
+        const U = n => gl.getUniformLocation(prog, n);
+        gl.uniform2f(U('res'), 465, 465); gl.uniform1f(U('rad'), 12);
+        // canvas sits at stage (-40, 625); the border box is stage (10, 775) 295x295
+        gl.uniform4f(U('box'), 10 + 40 + 147.5, 775 - 625 + 147.5, 147.5, 147.5);
+        gl.uniform1f(U('lean'), Math.tan(SETTINGS.lean * Math.PI / 180)); gl.uniform1f(U('height'), SETTINGS.height);
+        gl.uniform1f(U('amount'), SETTINGS.amount); gl.viewport(0, 0, 465, 465); gl.clearColor(0, 0, 0, 0);
+        let active = false, fade = 0, t = 0, last = 0, running = false;
+        function frame(now) {
+            const dt = last ? Math.min(0.05, (now - last) / 1000) : 0; last = now; t += dt;
+            fade = Math.max(0, Math.min(1, fade + (active ? dt : -dt) / FADE_S));
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            if (!active && fade <= 0) { running = false; last = 0; return; }
+            gl.uniform1f(U('t'), t); gl.uniform1f(U('bright'), SETTINGS.bright * fade);
+            gl.uniform1f(U('beat'), 0.5 + 0.5 * Math.sin(t * Math.PI * 2 / 2.4 - Math.PI / 2));
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            requestAnimationFrame(frame);
+        }
+        return { setActive(on) { active = on; if (on && !running) { running = true; requestAnimationFrame(frame); } } };
+    })();
+})();
+</script>
+</body>
+</html>

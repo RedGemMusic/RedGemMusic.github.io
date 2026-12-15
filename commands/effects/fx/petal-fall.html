@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Petal Fall</title>
+<!--
+  Petal Fall overlay for OBS / Streamlabs browser sources (1920x1080, transparent).
+  Needs overlay.js and overlay.css beside it (the shared overlay engine; see README.md).
+
+  Configure:  open this file with ?config on the end (or press C while interacting
+              with the browser source) to show the settings panel. Changes apply live,
+              are remembered in this browser, and "Copy OBS URL" gives a URL that
+              carries every setting.
+
+  URL params (all optional; they override saved settings):
+    count    petals on screen          0 – 1000
+    speed    fall speed multiplier     0.1 – 4
+    dir      fall direction in degrees 0 = straight down, 90 = right, -90 = left, 180 = up
+    size     petal size multiplier     0.3 – 3
+    sway     side-to-side sway         0 – 3
+    spin     spin / flutter            0 – 3
+    gust     wind gusts                0 – 2
+    opacity  overall opacity           0.1 – 1
+    colors   hex:weight list, e.g. colors=ffb7c5:5,ffffff:2,f48fb1:1
+             weights are relative proportions (5:2:1 ≈ 62% / 25% / 13%)
+-->
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<script src="overlay.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  const PALETTES = {
+    'Sakura':    [['#ffb7c5', 5], ['#ffd6e0', 3], ['#ffffff', 1], ['#f48fb1', 1]],
+    'Red rose':  [['#c2185b', 4], ['#e53950', 3], ['#8e0e2e', 2], ['#ff8a9b', 1]],
+    'Autumn':    [['#e8762b', 4], ['#c94a1d', 3], ['#f2b134', 2], ['#8a3b12', 1]],
+    'Lavender':  [['#b39ddb', 4], ['#d1c4e9', 3], ['#9575cd', 2], ['#ffffff', 1]],
+    'Moonlight': [['#ffffff', 5], ['#e3f2fd', 3], ['#cfd8dc', 1]],
+    'Golden':    [['#ffd54f', 4], ['#ffecb3', 3], ['#ffb300', 2], ['#ffffff', 1]],
+  };
+
+  Overlay.run({
+    name: 'Petal Fall',
+    storeKey: 'petalFall.v1',
+    accent: { main: '#f48fb1', strong: '#c2185b', hover: '#d81b60' },
+    fields: [
+      { k: 'count',   label: 'Amount',     min: 0,    max: 1000, step: 5,    fmt: v => String(v) },
+      { k: 'speed',   label: 'Fall speed', min: 0.1,  max: 4,    step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'dir',     label: 'Direction',  min: -180, max: 180,  step: 1,    fmt: v => v + '°', arrow: true },
+      { k: 'size',    label: 'Size',       min: 0.3,  max: 3,    step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'sway',    label: 'Sway',       min: 0,    max: 3,    step: 0.05, fmt: v => v.toFixed(2) },
+      { k: 'spin',    label: 'Spin',       min: 0,    max: 3,    step: 0.05, fmt: v => v.toFixed(2) },
+      { k: 'gust',    label: 'Wind gusts', min: 0,    max: 2,    step: 0.05, fmt: v => v.toFixed(2) },
+      { k: 'opacity', label: 'Opacity',    min: 0.1,  max: 1,    step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+    ],
+    palettes: PALETTES,
+    defaults: {
+      count: 120, speed: 1, dir: 12, size: 1, sway: 1, spin: 1, gust: 0.4, opacity: 1,
+      colors: Overlay.toColors(PALETTES['Sakura']),
+    },
+
+    create(api) {
+      const { ctx, cfg, rand } = api;
+
+      // ---------- petal sprites ----------
+
+      const SPR_W = 72, SPR_H = 96;   // sprite resolution; drawn scaled down
+      const sprites = new Map();
+
+      function mix(hex, target, t) {
+        const n = parseInt(hex.slice(1), 16);
+        const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+        const m = (a, z) => Math.round(a + (z - a) * t);
+        return `rgb(${m(r, target)},${m(g, target)},${m(b, target)})`;
+      }
+
+      function petalPath(c, w, h) {
+        // Cherry-blossom style petal: narrow base at the bottom, notched tip at the top.
+        c.beginPath();
+        c.moveTo(0, 0.5 * h);
+        c.bezierCurveTo(-0.46 * w, 0.30 * h, -0.56 * w, -0.18 * h, -0.26 * w, -0.48 * h);
+        c.quadraticCurveTo(-0.11 * w, -0.43 * h, 0, -0.33 * h);
+        c.quadraticCurveTo(0.11 * w, -0.43 * h, 0.26 * w, -0.48 * h);
+        c.bezierCurveTo(0.56 * w, -0.18 * h, 0.46 * w, 0.30 * h, 0, 0.5 * h);
+        c.closePath();
+      }
+
+      function getSprite(hex) {
+        let s = sprites.get(hex);
+        if (s) return s;
+        s = document.createElement('canvas');
+        s.width = SPR_W; s.height = SPR_H;
+        const g = s.getContext('2d');
+        g.translate(SPR_W / 2, SPR_H / 2);
+        const w = SPR_W * 0.94, h = SPR_H * 0.94;
+
+        petalPath(g, w, h);
+        const grad = g.createLinearGradient(0, h / 2, 0, -h / 2);
+        grad.addColorStop(0, mix(hex, 0, 0.22));
+        grad.addColorStop(0.35, mix(hex, 0, 0.04));
+        grad.addColorStop(1, mix(hex, 255, 0.28));
+        g.fillStyle = grad;
+        g.fill();
+
+        // soft vein down the middle
+        g.save();
+        petalPath(g, w, h);
+        g.clip();
+        g.strokeStyle = mix(hex, 0, 0.18);
+        g.globalAlpha = 0.35;
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.moveTo(0, h * 0.48);
+        g.quadraticCurveTo(w * 0.04, 0, 0, -h * 0.28);
+        g.stroke();
+        g.restore();
+
+        sprites.set(hex, s);
+        return s;
+      }
+
+      // ---------- simulation ----------
+
+      const BASE_SPEED = 120;   // px/s at 1080p, speed 1, nearest depth
+      const BASE_SIZE = 26;     // petal height in px at 1080p, size 1
+      const BASE_SWAY = 38;     // sway amplitude px at 1080p
+
+      function dirVec() {
+        const th = cfg.dir * Math.PI / 180;
+        return { dx: Math.sin(th), dy: Math.cos(th) };
+      }
+
+      function margin() {
+        return (BASE_SIZE * 1.3 * cfg.size + BASE_SWAY * 1.5 * cfg.sway) * api.scale + 12;
+      }
+
+      function placeAtEdge(p) {
+        const { dx, dy } = dirVec();
+        const W = api.W, H = api.H;
+        const m = margin(), inset = m * 0.6;
+        const top = W * Math.abs(dy), side = H * Math.abs(dx);
+        if (Math.random() * (top + side) < top) {
+          p.x = rand(-inset, W + inset);
+          p.y = dy > 0 ? -inset : H + inset;
+        } else {
+          p.x = dx > 0 ? -inset : W + inset;
+          p.y = rand(-inset, H + inset);
+        }
+        p.fade = 1;
+      }
+
+      function newPetal(onScreen) {
+        const p = {
+          z: rand(0.45, 1),               // depth: far petals are smaller, slower, fainter
+          sf: rand(0.75, 1.25),           // individual speed factor
+          sz: rand(0.8, 1.2),             // individual size factor
+          rot: rand(0, Math.PI * 2),
+          spin: rand(-1.2, 1.2),
+          flip: rand(0, Math.PI * 2),
+          flipSpeed: rand(1.2, 3.2) * (Math.random() < 0.5 ? -1 : 1),
+          swayF: rand(0.6, 1.4),
+          swayPh: rand(0, Math.PI * 2),
+          swayA: rand(0.5, 1.2),
+          color: api.pickColor(),
+          x: 0, y: 0, fade: 1,
+        };
+        if (onScreen) { p.x = rand(0, api.W); p.y = rand(0, api.H); p.fade = 0; }
+        else placeAtEdge(p);
+        return p;
+      }
+
+      let petals = [];
+      const sortByDepth = () => petals.sort((a, b) => a.z - b.z);
+
+      // New petals fade in on screen; surplus ones are dropped as they leave the screen.
+      function syncCount() {
+        const need = Math.round(cfg.count) - petals.length;
+        if (need > 0) {
+          for (let i = 0; i < need; i++) petals.push(newPetal(true));
+          sortByDepth();
+        }
+      }
+
+      function recolor() {
+        for (const p of petals) p.color = api.pickColor();
+      }
+
+      syncCount();
+
+      return {
+        change(key) {
+          if (key === 'count' || key === 'reset') syncCount();
+          if (key === 'colors' || key === 'reset') recolor();
+        },
+
+        frame(dt, t) {
+          const W = api.W, H = api.H, scale = api.scale;
+          const { dx, dy } = dirVec();
+          const px = -dy, py = dx;                     // perpendicular to the fall direction
+          const gustV = api.gustAt(t) * cfg.gust * 90 * scale;
+          const speed = BASE_SPEED * cfg.speed * scale;
+          const m = margin();
+          const target = Math.round(cfg.count);
+
+          for (let i = 0; i < petals.length; i++) {
+            const p = petals[i];
+            const v = speed * p.z * p.sf;
+            p.x += (dx * v + px * gustV * p.z) * dt;
+            p.y += (dy * v + py * gustV * p.z) * dt;
+            p.rot += p.spin * cfg.spin * dt;
+            p.flip += p.flipSpeed * cfg.spin * dt;
+            if (p.fade < 1) p.fade = Math.min(1, p.fade + dt * 1.5);
+
+            if (p.x < -m || p.x > W + m || p.y < -m || p.y > H + m) {
+              if (petals.length > target) { petals.splice(i--, 1); continue; }
+              placeAtEdge(p);
+              p.color = api.pickColor();
+            }
+
+            const swPhase = t * p.swayF * 2 + p.swayPh;
+            const sw = Math.sin(swPhase) * p.swayA * BASE_SWAY * cfg.sway * scale * p.z;
+            const x = p.x + px * sw, y = p.y + py * sw;
+            const r = p.rot + Math.cos(swPhase) * 0.35 * Math.min(1, cfg.sway);
+
+            const size = BASE_SIZE * cfg.size * p.z * p.sz * scale;
+            const s = size / SPR_H;
+            const fx = Math.cos(p.flip);                 // flutter: petal turning edge-on
+            const cr = Math.cos(r), sr = Math.sin(r);
+
+            ctx.globalAlpha = cfg.opacity * (0.55 + 0.45 * p.z) * p.fade * (fx < 0 ? 0.82 : 1);
+            ctx.setTransform(cr * s * fx, sr * s * fx, -sr * s, cr * s, x, y);
+            ctx.drawImage(getSprite(p.color), -SPR_W / 2, -SPR_H / 2);
+          }
+        },
+      };
+    },
+  });
+})();
+</script>
+</body>
+</html>

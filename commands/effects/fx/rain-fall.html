@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rain Fall</title>
+<!--
+  Rain Fall overlay for OBS / Streamlabs browser sources (1920x1080, transparent).
+  Needs overlay.js and overlay.css beside it (the shared overlay engine; see README.md).
+  Nearer drops splash where they land: a flattened ripple plus a few droplets thrown up
+  and falling back. Farther drops are thinner and fainter and fall past.
+
+  Configure:  open this file with ?config on the end (or press C while interacting
+              with the browser source) to show the settings panel. Changes apply live,
+              are remembered in this browser, and "Copy OBS URL" gives a URL that
+              carries every setting.
+
+  URL params (all optional; they override saved settings):
+    count    drops on screen           0 – 1500
+    speed    fall speed multiplier     0.3 – 2.5
+    dir      fall direction in degrees 0 = straight down, positive = toward the right   -45 – 45
+    length   streak length multiplier  0.3 – 2.5
+    gust     wind gusts (the angle sways by up to 10° × gust)                           0 – 2
+    opacity  overall opacity           0.1 – 1
+    splash   splash where drops land   1 = on, 0 = off
+    land     where nearer drops land   bottom = bottom of screen,
+                                       hudbar = top edge of the music HUD's info bar
+    shading  dark edge on drops        1 = on, 0 = off (keeps rain visible on bright scenes)
+-->
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<script src="overlay.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  Overlay.run({
+    name: 'Rain Fall',
+    storeKey: 'rainFall.v1',
+    accent: { main: '#7fb3e3', strong: '#2f6a9c', hover: '#3a7db5' },
+    fields: [
+      { k: 'count',   label: 'Amount',        min: 0,    max: 1500, step: 10,   fmt: v => String(v) },
+      { k: 'speed',   label: 'Fall speed',    min: 0.3,  max: 2.5,  step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'dir',     label: 'Direction',     min: -45,  max: 45,   step: 1,    fmt: v => v + '°', arrow: true },
+      { k: 'length',  label: 'Streak length', min: 0.3,  max: 2.5,  step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'gust',    label: 'Wind gusts',    min: 0,    max: 2,    step: 0.05, fmt: v => v.toFixed(2) },
+      { k: 'opacity', label: 'Opacity',       min: 0.1,  max: 1,    step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { k: 'splash',  label: 'Splashes',      type: 'toggle' },
+      { k: 'land',    label: 'Lands on',      type: 'choice',
+        options: [['bottom', 'Bottom of screen'], ['hudbar', 'Top of info bar']] },
+      { k: 'shading', label: 'Dark edge',     type: 'toggle' },
+    ],
+    defaults: {
+      count: 260, speed: 1, dir: -8, length: 1, gust: 0.3, opacity: 1,
+      splash: true, land: 'bottom', shading: true,
+    },
+
+    create(api) {
+      const { ctx, cfg, rand } = api;
+
+      // All sizes are px at 1080p and scale with the window (api.scale).
+      const SPLASH_Z = 0.55;            // depth 0..1; only drops this near reach the ground and splash
+      const BAR_FROM_BOTTOM = 310;      // top edge of the music HUD's info bar: 1080 - (5 + 305)
+      const GRAVITY = 1500;             // px/s², for splash droplets
+      // Depth z is biased toward far drops (more distant rain than near), and drives
+      // speed, streak length and which batch (width / opacity) a drop draws in.
+      const BUCKETS = [
+        { max: 0.40, width: 0.9, alpha: 0.22 },
+        { max: 0.70, width: 1.3, alpha: 0.36 },
+        { max: 1.01, width: 1.9, alpha: 0.52 },
+      ];
+      const MAX_RIPPLES = 600, MAX_BEADS = 2400;
+
+      const drops = [], ripples = [], beads = [];
+      let clock = 0;                    // simulation time, for the gust angle at respawn
+
+      const angleAt = t => (cfg.dir + api.gustAt(t) * cfg.gust * 10) * Math.PI / 180;
+
+      function groundFor(z) {
+        const s = api.scale;
+        if (cfg.land === 'hudbar') return api.H - (BAR_FROM_BOTTOM + (1 - z) * 4) * s;   // a ledge
+        return api.H - (4 + (1 - z) * 34) * s;                                        // a floor: nearer lands lower
+      }
+
+      function resetDrop(d, onScreen) {
+        const s = api.scale;
+        d.z = Math.pow(Math.random(), 1.3);
+        d.v = 950 + 950 * d.z;            // px/s along the fall at speed 1
+        d.len = 10 + 26 * d.z;            // px at length 1
+        d.ground = groundFor(d.z);
+        // Spawn wide enough that the slant still covers the whole frame by the time drops land.
+        const drift = Math.tan(angleAt(clock)) * d.ground;
+        d.x = rand(Math.min(0, -drift) - 20 * s, api.W + Math.max(0, -drift) + 20 * s);
+        const lenPx = d.len * cfg.length * s;
+        d.y = onScreen ? rand(-lenPx, d.z >= SPLASH_Z ? d.ground : api.H)
+                       : rand(-lenPx - 90 * s, -lenPx);
+        return d;
+      }
+
+      // New drops appear on screen at once; surplus ones are dropped as they land or leave.
+      function syncCount() {
+        const need = Math.round(cfg.count) - drops.length;
+        for (let i = 0; i < need; i++) drops.push(resetDrop({}, true));
+      }
+
+      function reground() {
+        for (const d of drops) d.ground = groundFor(d.z);
+        ripples.length = 0; beads.length = 0;
+      }
+
+      function spawnSplash(x, y, z) {
+        const k = 0.6 + 0.6 * z, s = api.scale;  // nearer drops make bigger splashes
+        if (ripples.length < MAX_RIPPLES) {
+          ripples.push({ x, y, age: 0, life: 0.30 + 0.14 * z, r: rand(9, 18) * k * s, a: 0.55 * k });
+        }
+        const n = 2 + (Math.random() * 3 | 0);
+        for (let i = 0; i < n && beads.length < MAX_BEADS; i++) {
+          beads.push({ x, y: y - s, ground: y, vx: rand(-115, 115) * k * s, vy: -rand(110, 270) * k * s, r: (0.8 + 0.8 * k) * s });
+        }
+      }
+
+      function compact(arr, keep) {
+        let j = 0;
+        for (let i = 0; i < arr.length; i++) if (keep(arr[i])) arr[j++] = arr[i];
+        arr.length = j;
+      }
+
+      syncCount();
+
+      return {
+        change(key) {
+          if (key === 'count' || key === 'reset') syncCount();
+          if (key === 'land' || key === 'reset') reground();
+        },
+
+        resize() { reground(); },
+
+        frame(dt, t) {
+          clock = t;
+          const scale = api.scale, H = api.H, op = cfg.opacity;
+          const th = angleAt(t), sin = Math.sin(th), cos = Math.cos(th), tan = Math.tan(th);
+          const speed = cfg.speed * scale, lenScale = cfg.length * scale;
+          const target = Math.round(cfg.count);
+
+          // --- move ---
+          for (let i = 0; i < drops.length; i++) {
+            const d = drops[i];
+            const v = d.v * speed;
+            d.x += v * sin * dt;
+            d.y += v * cos * dt;
+            let done = false;
+            if (d.z >= SPLASH_Z) {
+              if (d.y >= d.ground) {
+                // Splash where the drop crossed the ground, not where it overshot to.
+                if (cfg.splash) spawnSplash(d.x - (d.y - d.ground) * tan, d.ground, d.z);
+                done = true;
+              }
+            } else if (d.y - d.len * lenScale > H) {
+              done = true;                   // far drops fall past everything
+            }
+            if (done) {
+              if (drops.length > target) { drops[i] = drops[drops.length - 1]; drops.pop(); i--; continue; }
+              resetDrop(d, false);
+            }
+          }
+          for (const r of ripples) r.age += dt;
+          compact(ripples, r => r.age < r.life);
+          const g = GRAVITY * scale;
+          for (const b of beads) { b.vy += g * dt; b.x += b.vx * dt; b.y += b.vy * dt; }
+          compact(beads, b => !(b.vy > 0 && b.y >= b.ground));
+
+          // --- draw: one path per depth batch, so a few hundred drops cost a few strokes ---
+          ctx.lineCap = 'round';
+          let lo = 0;
+          for (const b of BUCKETS) {
+            ctx.beginPath();
+            for (const d of drops) {
+              if (d.z < lo || d.z >= b.max) continue;
+              const len = d.len * lenScale;
+              const hy = d.z >= SPLASH_Z ? Math.min(d.y, d.ground) : d.y;
+              ctx.moveTo(d.x - sin * len, hy - cos * len);
+              ctx.lineTo(d.x, hy);
+            }
+            if (cfg.shading) {
+              ctx.lineWidth = (b.width + 1.6) * scale;
+              ctx.strokeStyle = `rgba(8, 16, 28, ${b.alpha * 0.45 * op})`;
+              ctx.stroke();
+            }
+            ctx.lineWidth = b.width * scale;
+            ctx.strokeStyle = `rgba(214, 228, 245, ${b.alpha * op})`;
+            ctx.stroke();
+            lo = b.max;
+          }
+
+          for (const r of ripples) {
+            const p = r.age / r.life;
+            const grow = 1 - Math.pow(1 - p, 2.2);     // fast outward burst, slowing
+            const rx = r.r * (0.25 + 0.75 * grow);
+            ctx.globalAlpha = r.a * (1 - p) * op;
+            ctx.beginPath();
+            ctx.ellipse(r.x, r.y, rx, rx * 0.26, 0, 0, Math.PI * 2);
+            if (cfg.shading) {
+              ctx.strokeStyle = 'rgba(8, 16, 28, 0.35)'; ctx.lineWidth = 2.6 * scale; ctx.stroke();
+            }
+            ctx.strokeStyle = 'rgb(220, 234, 250)'; ctx.lineWidth = 1.3 * scale; ctx.stroke();
+          }
+          ctx.globalAlpha = 0.7 * op;
+          ctx.fillStyle = 'rgb(226, 238, 252)';
+          ctx.beginPath();
+          for (const b of beads) { ctx.moveTo(b.x + b.r, b.y); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); }
+          ctx.fill();
+        },
+      };
+    },
+  });
+})();
+</script>
+</body>
+</html>

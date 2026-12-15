@@ -1,0 +1,65 @@
+/* overlay.css: the look shared by every effect overlay in this folder.
+   Each effect page sets its accent with --accent / --accent-strong / --accent-hover
+   (overlay.js does this from the effect's `accent`). */
+
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+#overlay-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* Preview backdrops for setting up in a normal browser (Preview > Background). */
+body.bg-dark  { background: #15171d; }
+body.bg-light { background: #e8ecf1; }
+body.bg-check { background: repeating-conic-gradient(#2b2e36 0 25%, #202228 0 50%) 0 0 / 32px 32px; }
+body.bg-hud   { background-color: #0a1322; background-size: 100% 100%; background-repeat: no-repeat; }
+
+[hidden] { display: none !important; }
+
+#panel {
+  --accent: #f48fb1; --accent-strong: #c2185b; --accent-hover: #d81b60;
+  position: fixed; top: 16px; left: 16px; width: 340px; max-height: calc(100vh - 32px);
+  overflow-y: auto; box-sizing: border-box; padding: 14px 16px 16px;
+  background: rgba(20, 22, 29, 0.94); color: #e9e9f0; border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,0.45);
+  font: 13px/1.35 "Segoe UI", system-ui, sans-serif; user-select: none;
+}
+#panel h1 { font-size: 15px; margin: 0 0 2px; font-weight: 600; }
+#panel .hint { color: #9a9cab; font-size: 11.5px; margin: 0 0 12px; }
+#panel h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #9a9cab;
+            margin: 16px 0 8px; font-weight: 600; }
+
+.row { display: grid; grid-template-columns: 92px 1fr 54px; align-items: center; gap: 8px; margin: 6px 0; }
+.row label { color: #cfd0da; display: flex; align-items: center; gap: 6px; }
+.row output { text-align: right; font-variant-numeric: tabular-nums; color: #fff; }
+.row select { grid-column: 2 / 4; }
+.row input[type=checkbox] { justify-self: start; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
+.arrow { display: inline-block; width: 14px; text-align: center; color: var(--accent); transition: transform .05s; }
+
+.bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin: 4px 0 10px;
+       box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12); }
+.bar span { display: block; height: 100%; }
+.crow { display: grid; grid-template-columns: 30px 70px 1fr 38px 22px; gap: 6px; align-items: center; margin: 6px 0; }
+.crow input[type=color] { width: 30px; height: 24px; padding: 0; border: 1px solid rgba(255,255,255,0.18);
+                          border-radius: 5px; background: none; cursor: pointer; }
+.crow input[type=color]::-webkit-color-swatch-wrapper { padding: 2px; }
+.crow input[type=color]::-webkit-color-swatch { border: none; border-radius: 3px; }
+.crow input.hex { width: 100%; box-sizing: border-box; }
+.crow .pct { text-align: right; font-variant-numeric: tabular-nums; color: #cfd0da; font-size: 12px; }
+
+#panel input[type=text], #panel select {
+  background: #0f1015; color: #e9e9f0; border: 1px solid rgba(255,255,255,0.14); border-radius: 6px;
+  padding: 4px 6px; font: 12px ui-monospace, Consolas, monospace;
+}
+#panel select { font-family: inherit; font-size: 12.5px; }
+#panel button {
+  background: #2a2d38; color: #e9e9f0; border: 1px solid rgba(255,255,255,0.12); border-radius: 6px;
+  padding: 5px 10px; font: inherit; cursor: pointer;
+}
+#panel button:hover { background: #353946; }
+#panel button.primary { background: var(--accent-strong); border-color: var(--accent-hover); color: #fff; }
+#panel button.primary:hover { background: var(--accent-hover); }
+#panel button.x { padding: 0; width: 22px; height: 22px; line-height: 20px; color: #9a9cab; }
+#panel :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+#url { width: 100%; box-sizing: border-box; margin-top: 8px; }
+.inline { display: flex; gap: 8px; align-items: center; }
+.inline select { flex: 1; }

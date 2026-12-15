@@ -1,0 +1,20 @@
+{
+  "format": "effect-list-v1",
+  "about": "The effects overlay-switcher.html can play. A song's effect file (Music\\Special Effects\\<SongID>.json) names an effect by its key here. 'manual': true puts it in the switcher's manual rotation (buttons, number keys, auto-cycle); song cues can use any effect listed. 'settings' lists what a cue's settings may set (see README.md for ranges).",
+  "effects": {
+    "petals": {
+      "name": "Petal Fall",
+      "sub": "Cherry blossoms on the breeze",
+      "file": "petal-fall.html",
+      "manual": true,
+      "settings": ["count", "speed", "dir", "size", "sway", "spin", "gust", "opacity", "colors"]
+    },
+    "rain": {
+      "name": "Rain",
+      "sub": "Steady rain with splashes",
+      "file": "rain-fall.html",
+      "manual": false,
+      "settings": ["count", "speed", "dir", "length", "gust", "opacity", "splash", "land", "shading"]
+    }
+  }
+}
