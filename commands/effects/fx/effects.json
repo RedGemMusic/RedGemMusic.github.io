@@ -74,17 +74,17 @@
     },
     "aurora": {
       "name": "Aurora",
-      "sub": "Northern lights across the top of the screen",
+      "sub": "Northern lights hanging from the top of the screen",
       "file": "aurora.html",
       "manual": false,
-      "settings": ["curtains", "height", "low", "speed", "wave", "rays", "opacity", "colors"]
+      "settings": ["curtains", "reach", "speed", "wave", "rays", "opacity", "colors"]
     },
     "swamp": {
       "name": "Swamp",
-      "sub": "Will-o'-wisps and buzzing bugs",
+      "sub": "Will-o'-wisps, fireflies, gnats and dragonflies",
       "file": "swamp.html",
       "manual": false,
-      "settings": ["wisps", "bugs", "size", "speed", "glow", "blink", "opacity", "colors"]
+      "settings": ["wisps", "size", "glow", "gnats", "fireflies", "dragonflies", "bugsize", "roam", "speed", "opacity", "colors"]
     },
     "fireworks": {
       "name": "Fireworks",

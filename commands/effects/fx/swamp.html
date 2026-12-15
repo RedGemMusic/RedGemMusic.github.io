@@ -6,19 +6,27 @@
 <title>Swamp</title>
 <!--
   Swamp overlay for OBS / Streamlabs browser sources (1920x1080, transparent).
-  Needs overlay.js and overlay.css beside it. Will-o'-wisps drift and bob through the lower
-  half of the screen, trailing light, pulsing, now and then fading out to reappear
-  elsewhere. Swarms of little bugs hover and dart; some are fireflies that blink.
+  Needs overlay.js and overlay.css beside it.
+
+    Will-o'-wisps   glowing orbs drifting and bobbing through the lower half, trailing
+                    light, pulsing, now and then fading out to reappear elsewhere.
+    Gnats           tiny specks hovering in swarms; the swarms wander.
+    Fireflies       drift on their own, blinking yellow-green.
+    Dragonflies     fly a short way, hover with wings buzzing, then dart on; now and
+                    then one leaves the screen and another arrives.
 
   URL params (all optional; ?config shows the settings panel, C toggles it):
-    wisps    will-o'-wisps             0 – 20
-    bugs     bugs                      0 – 300
-    size     wisp size multiplier      0.3 – 3
-    speed    how fast everything moves 0.2 – 3
-    glow     wisp glow                 0 – 2
-    blink    share of bugs that are fireflies   0 – 1
-    opacity  overall opacity           0.1 – 1
-    colors   hex:weight list (the wisps)
+    wisps       will-o'-wisps          0 – 20
+    size        wisp size multiplier   0.3 – 3
+    glow        wisp glow              0 – 2
+    gnats       gnats                  0 – 300
+    fireflies   fireflies              0 – 60
+    dragonflies dragonflies            0 – 8
+    bugsize     bug size multiplier    0.5 – 2.5
+    roam        how far bugs move about  0 – 2 (0 = they stay near one spot)
+    speed       how fast everything moves  0.2 – 3
+    opacity     overall opacity        0.1 – 1
+    colors      hex:weight list (the wisps)
 -->
 <link rel="stylesheet" href="overlay.css">
 </head>
@@ -35,28 +43,34 @@
     'Lantern':    [['#ffc86b', 4], ['#ffe8b8', 2], ['#ff9a3d', 1]],
     'Mithril':    [['#a5cdff', 4], ['#ffffff', 2], ['#6fa8ff', 1]],
   };
+  // dragonfly bodies: [abdomen, thorax/eyes]
+  const DRAGON_COLORS = [['#2fb8c9', '#1d6f7a'], ['#3d7bff', '#23458f'], ['#5ec24a', '#2f6e25'],
+                         ['#d6452f', '#7a2216'], ['#c9a12f', '#6e5518']];
 
   Overlay.run({
     name: 'Swamp',
-    storeKey: 'swamp.v1',
+    storeKey: 'swamp.v2',
     accent: { main: '#7fd8ff', strong: '#2f7fa8', hover: '#3a90bc' },
     fields: [
-      { k: 'wisps',   label: 'Wisps',     min: 0,   max: 20,  step: 1,    fmt: v => String(v) },
-      { k: 'bugs',    label: 'Bugs',      min: 0,   max: 300, step: 5,    fmt: v => String(v) },
-      { k: 'size',    label: 'Wisp size', min: 0.3, max: 3,   step: 0.05, fmt: v => v.toFixed(2) + '×' },
-      { k: 'speed',   label: 'Speed',     min: 0.2, max: 3,   step: 0.05, fmt: v => v.toFixed(2) + '×' },
-      { k: 'glow',    label: 'Glow',      min: 0,   max: 2,   step: 0.05, fmt: v => v.toFixed(2) },
-      { k: 'blink',   label: 'Fireflies', min: 0,   max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
-      { k: 'opacity', label: 'Opacity',   min: 0.1, max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { k: 'wisps',       label: 'Wisps',       min: 0,   max: 20,  step: 1,    fmt: v => String(v) },
+      { k: 'size',        label: 'Wisp size',   min: 0.3, max: 3,   step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'glow',        label: 'Wisp glow',   min: 0,   max: 2,   step: 0.05, fmt: v => v.toFixed(2) },
+      { k: 'gnats',       label: 'Gnats',       min: 0,   max: 300, step: 5,    fmt: v => String(v) },
+      { k: 'fireflies',   label: 'Fireflies',   min: 0,   max: 60,  step: 1,    fmt: v => String(v) },
+      { k: 'dragonflies', label: 'Dragonflies', min: 0,   max: 8,   step: 1,    fmt: v => String(v) },
+      { k: 'bugsize',     label: 'Bug size',    min: 0.5, max: 2.5, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'roam',        label: 'Roaming',     min: 0,   max: 2,   step: 0.05, fmt: v => v.toFixed(2) },
+      { k: 'speed',       label: 'Speed',       min: 0.2, max: 3,   step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'opacity',     label: 'Opacity',     min: 0.1, max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
     ],
     palettes: PALETTES,
     defaults: {
-      wisps: 6, bugs: 70, size: 1, speed: 1, glow: 1, blink: 0.25, opacity: 1,
+      wisps: 5, size: 1, glow: 1, gnats: 60, fireflies: 12, dragonflies: 2, bugsize: 1, roam: 1, speed: 1, opacity: 1,
       colors: Overlay.toColors(PALETTES['Spectral']),
     },
 
     create(api) {
-      const { ctx, cfg, rand } = api;
+      const { ctx, cfg, rand, clamp } = api;
 
       const halos = new Map(), cores = new Map();
       function glowSprite(map, hex, core) {
@@ -71,7 +85,7 @@
         return s;
       }
 
-      // ---- wisps: smooth wandering paths (layered sines), each fades out and returns elsewhere ----
+      // ---------- will-o'-wisps: smooth wandering paths; each fades out and returns elsewhere ----------
       function placeWisp(w) {
         w.cx = rand(0.08, 0.92); w.cy = rand(0.35, 0.68);       // lower half, above the info bar
         w.ax = rand(0.04, 0.12); w.ay = rand(0.03, 0.07);
@@ -80,80 +94,171 @@
         w.life = rand(10, 22); w.age = 0;
         w.color = api.pickColor(); w.sz = rand(0.7, 1.3); w.pulse = rand(0, 9);
         w.trail = [];
+        return w;
       }
       const wisps = [];
       function syncWisps() {
-        while (wisps.length < cfg.wisps) { const w = {}; placeWisp(w); w.age = rand(0, w.life * 0.7); wisps.push(w); }
+        while (wisps.length < cfg.wisps) { const w = placeWisp({}); w.age = rand(0, w.life * 0.7); wisps.push(w); }
         wisps.length = Math.round(cfg.wisps);
       }
 
-      // ---- bugs: hovering around a few swarm centres that wander slowly ----
+      // ---------- gnats: specks on a jittery spring around swarm centres that wander ----------
       const swarms = [];
-      for (let i = 0; i < 5; i++) swarms.push({ x: rand(0.1, 0.9), y: rand(0.25, 0.7), ph: rand(0, 50), r: rand(40, 110) });
-      const bugs = [];
-      function newBug() {
-        return { sw: (Math.random() * swarms.length) | 0, ox: rand(-1, 1), oy: rand(-1, 1), vx: 0, vy: 0,
-                 fire: Math.random(), blinkAt: rand(0, 4), blinkEvery: rand(2, 5) };
+      for (let i = 0; i < 5; i++) swarms.push({ x: rand(0.1, 0.9), y: rand(0.25, 0.7), vx: 0, vy: 0, ph: rand(0, 50), r: rand(40, 100) });
+      const gnats = [];
+      function syncGnats() {
+        while (gnats.length < cfg.gnats) gnats.push({ sw: (Math.random() * swarms.length) | 0, ox: rand(-1, 1), oy: rand(-1, 1), vx: 0, vy: 0 });
+        gnats.length = Math.round(cfg.gnats);
       }
-      function syncBugs() {
-        while (bugs.length < cfg.bugs) bugs.push(newBug());
-        bugs.length = Math.round(cfg.bugs);
+
+      // ---------- fireflies: each drifts on its own smooth random heading, blinking ----------
+      const flies = [];
+      function newFly() {
+        return { x: rand(0, 1), y: rand(0.2, 0.72), hd: rand(0, Math.PI * 2), turn: 0,
+                 blinkAt: rand(0, 4), blinkEvery: rand(2, 5), on: rand(0.12, 0.2) };
       }
-      syncWisps(); syncBugs();
+      function syncFlies() {
+        while (flies.length < cfg.fireflies) flies.push(newFly());
+        flies.length = Math.round(cfg.fireflies);
+      }
+
+      // ---------- dragonflies: hover, dart to a new spot, hover; sometimes leave ----------
+      function newDragon(entering) {
+        const d = { z: rand(0.75, 1.15), col: DRAGON_COLORS[(Math.random() * DRAGON_COLORS.length) | 0],
+                    ang: 0, state: 'dart', t: 0, flap: rand(0, 9) };
+        if (entering) {                              // come in from a side
+          const left = Math.random() < 0.5;
+          d.x = left ? -0.06 : 1.06; d.y = rand(0.12, 0.6);
+        } else { d.x = rand(0.1, 0.9); d.y = rand(0.15, 0.65); }
+        d.ang = d.x < 0.5 ? 0 : Math.PI;
+        if (entering) aimDragon(d, false); else hoverDragon(d);
+        return d;
+      }
+      function hoverDragon(d) {
+        d.state = 'hover'; d.t = 0; d.dur = rand(1, 4); d.hx = d.x; d.hy = d.y; d.hph = rand(0, 9);
+      }
+      function aimDragon(d, mayLeave) {
+        d.state = 'dart'; d.t = 0;
+        d.sx = d.x; d.sy = d.y;
+        if (mayLeave && Math.random() < 0.12) {      // fly off screen; a new one comes later
+          d.leaving = true;
+          d.tx = d.x < 0.5 ? -0.12 : 1.12; d.ty = clamp(d.y + rand(-0.2, 0.1), 0.05, 0.7);
+        } else {
+          const reach = 0.06 + 0.22 * cfg.roam;        // how far one dart goes (fraction of width)
+          const a = rand(0, Math.PI * 2), dist = rand(0.4, 1) * reach;
+          d.tx = clamp(d.x + Math.cos(a) * dist, 0.06, 0.94);
+          d.ty = clamp(d.y + Math.sin(a) * dist * 0.6, 0.1, 0.68);
+        }
+        const len = Math.hypot((d.tx - d.sx) * 16 / 9, d.ty - d.sy);
+        d.dur = clamp(len * 2.2, 0.35, 1.4);
+        d.bend = rand(-0.25, 0.25);                  // a slight curve to the path
+      }
+      const dragons = [];
+      function syncDragons() {
+        while (dragons.length < cfg.dragonflies) dragons.push(newDragon(false));
+        dragons.length = Math.round(cfg.dragonflies);
+      }
+
+      function drawDragon(d, W, H, s, t) {
+        const L = 62 * cfg.bugsize * d.z * s;           // body length
+        const x = d.x * W, y = d.y * H;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(d.ang);
+        // wings: two pairs, a blur of flapping (wider when darting)
+        const beat = Math.abs(Math.sin(t * 70 + d.flap));
+        ctx.fillStyle = 'rgba(225, 240, 255, 1)';
+        for (const [off, len] of [[0.1, 0.46], [-0.02, 0.42]]) {
+          for (const side of [-1, 1]) {
+            ctx.globalAlpha = cfg.opacity * (0.16 + 0.22 * beat);
+            ctx.beginPath();
+            ctx.ellipse(L * off, side * L * len * 0.5, L * 0.07 + L * 0.03 * beat, L * len * 0.5, side * 0.15, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.globalAlpha = cfg.opacity * 0.9;
+        // abdomen: a long tapering line behind the thorax
+        ctx.strokeStyle = d.col[0]; ctx.lineCap = 'round';
+        ctx.lineWidth = L * 0.07; ctx.beginPath(); ctx.moveTo(-L * 0.02, 0); ctx.lineTo(-L * 0.62, 0); ctx.stroke();
+        ctx.lineWidth = L * 0.05; ctx.beginPath(); ctx.moveTo(-L * 0.62, 0); ctx.lineTo(-L * 0.82, 0); ctx.stroke();
+        // thorax and head with big eyes
+        ctx.fillStyle = d.col[1];
+        ctx.beginPath(); ctx.ellipse(L * 0.06, 0, L * 0.1, L * 0.065, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = d.col[0];
+        ctx.beginPath(); ctx.arc(L * 0.19, -L * 0.04, L * 0.045, 0, Math.PI * 2); ctx.arc(L * 0.19, L * 0.04, L * 0.045, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+
+      syncWisps(); syncGnats(); syncFlies(); syncDragons();
 
       return {
         change(key) {
           if (key === 'wisps' || key === 'reset') syncWisps();
-          if (key === 'bugs' || key === 'reset') syncBugs();
+          if (key === 'gnats' || key === 'reset') syncGnats();
+          if (key === 'fireflies' || key === 'reset') syncFlies();
+          if (key === 'dragonflies' || key === 'reset') syncDragons();
           if (key === 'colors' || key === 'reset') wisps.forEach(w => { w.color = api.pickColor(); });
         },
 
         frame(dt, t) {
-          const W = api.W, H = api.H, s = api.scale, sp = cfg.speed, T = t * sp;
+          const W = api.W, H = api.H, s = api.scale, sp = cfg.speed, T = t * sp, roam = cfg.roam;
+          const bs = cfg.bugsize;
 
-          // bugs first, behind the wisps
+          // --- gnats ---
           for (const sw of swarms) {
-            sw.cx = W * (sw.x + 0.06 * Math.sin(T * 0.11 + sw.ph));
-            sw.cy = H * (sw.y + 0.04 * Math.sin(T * 0.17 + sw.ph * 2));
+            // the swarm centre wanders; with more roaming, further and faster
+            sw.vx += (rand(-1, 1) * 0.02 - sw.vx * 0.5) * dt * sp;
+            sw.vy += (rand(-1, 1) * 0.015 - sw.vy * 0.5) * dt * sp;
+            sw.x += sw.vx * roam * dt * sp * 3; sw.y += sw.vy * roam * dt * sp * 3;
+            if (sw.x < 0.05 || sw.x > 0.95) sw.vx = -sw.vx;
+            if (sw.y < 0.18 || sw.y > 0.72) sw.vy = -sw.vy;
+            sw.x = clamp(sw.x, 0.05, 0.95); sw.y = clamp(sw.y, 0.18, 0.72);
+            sw.cx = W * (sw.x + 0.02 * Math.sin(T * 0.3 + sw.ph));
+            sw.cy = H * (sw.y + 0.015 * Math.sin(T * 0.4 + sw.ph * 2));
           }
           ctx.fillStyle = '#e8e2c8';
           ctx.globalAlpha = 0.55 * cfg.opacity;
           ctx.beginPath();
-          const flies = [];
-          for (const b of bugs) {
-            // a jittery spring toward a point in the swarm
+          const spread = 0.6 + 0.4 * roam;
+          for (const b of gnats) {
             b.vx += (rand(-1, 1) * 9 - b.ox * 2.2 - b.vx * 1.6) * dt * 6 * sp;
             b.vy += (rand(-1, 1) * 9 - b.oy * 2.2 - b.vy * 1.6) * dt * 6 * sp;
             b.ox += b.vx * dt * sp; b.oy += b.vy * dt * sp;
-            const sw = swarms[b.sw];
-            const x = sw.cx + b.ox * sw.r * s, y = sw.cy + b.oy * sw.r * 0.7 * s;
-            if (b.fire < cfg.blink) { flies.push([x, y, b]); continue; }
-            ctx.moveTo(x + 1.6 * s, y); ctx.arc(x, y, 1.6 * s, 0, Math.PI * 2);
+            const sw = swarms[b.sw], r = 1.4 * bs * s;
+            const x = sw.cx + b.ox * sw.r * spread * s, y = sw.cy + b.oy * sw.r * 0.7 * spread * s;
+            ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2);
           }
           ctx.fill();
+
           ctx.globalCompositeOperation = 'lighter';
-          for (const [x, y, b] of flies) {
-            const k = ((t - b.blinkAt) % b.blinkEvery) / b.blinkEvery;
-            const on = k < 0.12 ? Math.sin(k / 0.12 * Math.PI) : 0;
-            const a = (0.12 + 0.88 * on) * cfg.opacity;
-            const r = (5 + 9 * on) * s;
-            ctx.globalAlpha = a;
-            ctx.drawImage(glowSprite(cores, '#d8ff6b', true), x - r, y - r, r * 2, r * 2);
+
+          // --- fireflies ---
+          for (const f of flies) {
+            f.turn += rand(-1, 1) * 3 * dt; f.turn *= Math.exp(-dt);
+            f.hd += f.turn * dt * sp;
+            const v = (0.008 + 0.03 * roam) * sp;
+            f.x += Math.cos(f.hd) * v * dt * 9 / 16; f.y += Math.sin(f.hd) * v * dt;
+            if (f.y < 0.15 || f.y > 0.74) f.hd = -f.hd;        // turn back from top / the info bar
+            if (f.x < -0.03) f.x = 1.03; else if (f.x > 1.03) f.x = -0.03;
+            f.y = clamp(f.y, 0.15, 0.74);
+            const k = ((t - f.blinkAt) % f.blinkEvery + f.blinkEvery) % f.blinkEvery / f.blinkEvery;
+            const on = k < f.on ? Math.sin(k / f.on * Math.PI) : 0;
+            const r = (4 + 11 * on) * bs * s;
+            ctx.globalAlpha = (0.1 + 0.9 * on) * cfg.opacity;
+            ctx.drawImage(glowSprite(cores, '#d8ff6b', true), f.x * W - r, f.y * H - r, r * 2, r * 2);
           }
 
-          // wisps
+          // --- will-o'-wisps ---
           for (const w of wisps) {
             w.age += dt * sp;
             if (w.age > w.life) placeWisp(w);
-            const fadeIn = Math.min(1, w.age / 2), fadeOut = Math.min(1, (w.life - w.age) / 2);
-            const vis = Math.min(fadeIn, fadeOut);
+            const vis = Math.min(1, w.age / 2, (w.life - w.age) / 2);
             const x = W * (w.cx + w.ax * Math.sin(T * w.f[0] * 6.28 + w.ph[0]) + w.ax * 0.4 * Math.sin(T * w.f[1] * 6.28 + w.ph[1]));
             const y = H * (w.cy + w.ay * Math.sin(T * w.f[2] * 6.28 + w.ph[2]) + w.ay * 0.5 * Math.sin(T * w.f[3] * 6.28 + w.ph[3]));
             w.trail.push(x, y);
             if (w.trail.length > 36) w.trail.splice(0, 2);
             const pulse = 0.75 + 0.25 * Math.sin(t * 2.2 + w.pulse) * Math.sin(t * 0.9 + w.pulse * 2);
             const R = 14 * cfg.size * w.sz * s;
-            // trail: fading motes behind
             const core = glowSprite(cores, w.color, true), halo = glowSprite(halos, w.color, false);
             for (let i = 0; i < w.trail.length - 2; i += 2) {
               const k = i / w.trail.length, r = R * (0.3 + 0.5 * k);
@@ -169,6 +274,33 @@
             ctx.drawImage(core, x - R * 1.5, y - R * 1.5, R * 3, R * 3);
           }
           ctx.globalCompositeOperation = 'source-over';
+
+          // --- dragonflies (drawn normally, on top) ---
+          for (let i = 0; i < dragons.length; i++) {
+            const d = dragons[i];
+            d.t += dt * sp;
+            if (d.state === 'hover') {
+              // hold the spot with a small drift and bob, turning a little
+              d.x = d.hx + 0.004 * Math.sin(t * 1.7 + d.hph);
+              d.y = d.hy + 0.006 * Math.sin(t * 2.3 + d.hph * 2);
+              d.ang += Math.sin(t * 0.8 + d.hph) * 0.15 * dt;
+              if (d.t >= d.dur) aimDragon(d, true);
+            } else {
+              const p = Math.min(1, d.t / d.dur), e = p * p * (3 - 2 * p);      // ease in and out
+              const dx = d.tx - d.sx, dy = d.ty - d.sy;
+              const nx = -dy * d.bend, ny = dx * d.bend;                         // bend sideways
+              const arc = 4 * e * (1 - e);
+              const px = d.sx + dx * e + nx * arc, py = d.sy + dy * e + ny * arc;
+              const mx = (px - d.x) * W, my = (py - d.y) * H;
+              if (Math.abs(mx) + Math.abs(my) > 0.3) d.ang = Math.atan2(my, mx);
+              d.x = px; d.y = py;
+              if (p >= 1) {
+                if (d.leaving) { dragons[i] = newDragon(true); continue; }
+                hoverDragon(d);
+              }
+            }
+            drawDragon(d, W, H, s, t);
+          }
         },
       };
     },
