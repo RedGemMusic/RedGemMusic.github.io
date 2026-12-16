@@ -17,6 +17,8 @@
     length   streak length             0.2 – 3  (the faster a spark, the longer its streak)
     size     streak thickness          0.3 – 3
     jitter   how much they veer        0 – 3
+    life     how long each one burns   0.3 – 4  (persistence: higher = they travel further
+                                       before burning out, at the same speed)
     flicker  brightness flicker        0 – 1
     glow     halo around each streak   0 – 2
     from     where they start          bottom = the edge they come from (the bottom when rising
@@ -53,6 +55,7 @@
       { k: 'length',  label: 'Streak length', min: 0.2, max: 3, step: 0.05, fmt: v => v.toFixed(2) + '×' },
       { k: 'size',    label: 'Thickness',  min: 0.3, max: 3,   step: 0.05, fmt: v => v.toFixed(2) + '×' },
       { k: 'jitter',  label: 'Veering',    min: 0,   max: 3,   step: 0.05, fmt: v => v.toFixed(2) },
+      { k: 'life',    label: 'Persistence', min: 0.3, max: 4,  step: 0.05, fmt: v => v.toFixed(2) + '×' },
       { k: 'flicker', label: 'Flicker',    min: 0,   max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
       { k: 'glow',    label: 'Glow',       min: 0,   max: 2,   step: 0.05, fmt: v => v.toFixed(2) },
       { k: 'from',    label: 'Rise from',  type: 'choice',
@@ -61,7 +64,7 @@
     ],
     palettes: PALETTES,
     defaults: {
-      count: 120, speed: 1, dir: 0, length: 1, size: 1, jitter: 1, flicker: 0.5, glow: 0.4,
+      count: 120, speed: 1, dir: 0, length: 1, size: 1, jitter: 1, life: 1, flicker: 0.5, glow: 0.4,
       from: 'bottom', opacity: 1,
       colors: Overlay.toColors(PALETTES['Fire']),
     },
@@ -103,7 +106,7 @@
       function spawn(p, anywhere) {
         const s = api.scale, W = flow.W, H = flow.H;
         p.z = rand(0.45, 1);
-        p.life = rand(1.6, 3.8) * (fromEdge() ? H / api.H : 1);
+        p.life = rand(1.6, 3.8) * cfg.life * (fromEdge() ? H / api.H : 1);
         p.age = anywhere ? rand(0, p.life * 0.7) : 0;
         p.th = rand(0.7, 1.3);
         p.up = rand(0.7, 1.35);                          // its own rise speed
@@ -129,6 +132,13 @@
       }
       syncCount();
 
+      // A new persistence: stretch every spark's life, keeping how far through it is.
+      let lastLife = cfg.life;
+      function relife() {
+        const k = cfg.life / lastLife; lastLife = cfg.life;
+        for (const p of sparks) { p.life *= k; p.age *= k; }
+      }
+
       function reflow() {
         const old = flow;
         flow = Overlay.flowFrame(api.W, api.H, cfg.dir);
@@ -138,6 +148,7 @@
       return {
         change(key) {
           if (key === 'dir' || key === 'reset') reflow();
+          if (key === 'life' || key === 'reset') relife();
           if (key === 'count' || key === 'dir' || key === 'from' || key === 'reset') syncCount();
           if (key === 'colors' || key === 'reset') for (const p of sparks) p.color = api.pickColor();
           if (key === 'from') for (const p of sparks) spawn(p, true);

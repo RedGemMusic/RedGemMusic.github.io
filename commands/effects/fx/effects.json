@@ -49,7 +49,7 @@
       "sub": "Thin, fast streaks shooting upward",
       "file": "spark-rise.html",
       "manual": false,
-      "settings": ["count", "speed", "dir", "length", "size", "jitter", "flicker", "glow", "from", "opacity", "colors"]
+      "settings": ["count", "speed", "dir", "length", "size", "jitter", "life", "flicker", "glow", "from", "opacity", "colors"]
     },
     "bubbles": {
       "name": "Bubbles",
