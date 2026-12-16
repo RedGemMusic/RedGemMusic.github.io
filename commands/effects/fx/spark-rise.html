@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rising Sparks</title>
+<!--
+  Rising Sparks overlay for OBS / Streamlabs browser sources (1920x1080, transparent).
+  Needs overlay.js and overlay.css beside it. Thin, fast streaks shoot upward like sparks
+  off a fire, veering as they go, each one a hot tip with a tail along its path.
+
+  URL params (all optional; ?config shows the settings panel, C toggles it):
+    count    sparks on screen          0 – 600
+    speed    rise speed multiplier     0.2 – 3
+    dir      direction in degrees      0 = straight up, positive = toward the right,  -180 – 180
+                                       (±180 = straight down)
+    length   streak length             0.2 – 3  (the faster a spark, the longer its streak)
+    size     streak thickness          0.3 – 3
+    jitter   how much they veer        0 – 3
+    flicker  brightness flicker        0 – 1
+    glow     halo around each streak   0 – 2
+    from     where they start          bottom = the edge they come from (the bottom when rising
+                                       straight up), hudbar = top of the info bar,
+                                       everywhere = anywhere on screen
+    opacity  overall opacity           0.1 – 1
+    colors   hex:weight list
+-->
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<script src="overlay.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  const PALETTES = {
+    'Fire':        [['#ff6a1a', 4], ['#ff8c2a', 3], ['#ffb050', 2], ['#ff4010', 1]],
+    'Forge':       [['#ffb347', 4], ['#ffd27a', 3], ['#fff1c4', 2], ['#ff7a1a', 1]],
+    'Blue flame':  [['#4fa3ff', 4], ['#8cc8ff', 3], ['#d8ecff', 2], ['#2a6cff', 1]],
+    'Spirit':      [['#6dff9e', 4], ['#b8ffd0', 3], ['#2ed47a', 2]],
+    'Violet':      [['#b46bff', 4], ['#e0c3ff', 3], ['#ff6bd6', 2]],
+    'Gold':        [['#ffd54f', 4], ['#ffecb3', 3], ['#ffb300', 2]],
+  };
+
+  Overlay.run({
+    name: 'Rising Sparks',
+    storeKey: 'sparkRise.v1',
+    accent: { main: '#ff7a2a', strong: '#c2461a', hover: '#d9561f' },
+    fields: [
+      { k: 'count',   label: 'Amount',     min: 0,   max: 600, step: 5,    fmt: v => String(v) },
+      { k: 'speed',   label: 'Rise speed', min: 0.2, max: 3,   step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'dir',     label: 'Direction',  min: -180, max: 180, step: 1,   fmt: v => v + '°', arrow: 'up' },
+      { k: 'length',  label: 'Streak length', min: 0.2, max: 3, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'size',    label: 'Thickness',  min: 0.3, max: 3,   step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'jitter',  label: 'Veering',    min: 0,   max: 3,   step: 0.05, fmt: v => v.toFixed(2) },
+      { k: 'flicker', label: 'Flicker',    min: 0,   max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+      { k: 'glow',    label: 'Glow',       min: 0,   max: 2,   step: 0.05, fmt: v => v.toFixed(2) },
+      { k: 'from',    label: 'Rise from',  type: 'choice',
+        options: [['bottom', 'Edge of screen'], ['hudbar', 'Top of info bar'], ['everywhere', 'Everywhere']] },
+      { k: 'opacity', label: 'Opacity',    min: 0.1, max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+    ],
+    palettes: PALETTES,
+    defaults: {
+      count: 120, speed: 1, dir: 0, length: 1, size: 1, jitter: 1, flicker: 0.5, glow: 0.4,
+      from: 'bottom', opacity: 1,
+      colors: Overlay.toColors(PALETTES['Fire']),
+    },
+
+    create(api) {
+      const { ctx, cfg, rand } = api;
+      const BAR_FROM_BOTTOM = 310;
+
+      // Sprites, one per colour, drawn pointing right: the tail fades in from the left and the
+      // hot tip is at the right end. The halo is the same shape, wider and softer.
+      const cores = new Map(), halos = new Map();
+      function sprite(map, hex, halo) {
+        let s = map.get(hex);
+        if (s) return s;
+        const w = 128, h = halo ? 32 : 8;
+        s = document.createElement('canvas'); s.width = w; s.height = h;
+        const g = s.getContext('2d');
+        const lg = g.createLinearGradient(0, 0, w, 0);
+        if (halo) { lg.addColorStop(0, hex + '00'); lg.addColorStop(0.7, hex + '40'); lg.addColorStop(1, hex + '00'); }
+        else {
+          lg.addColorStop(0, hex + '00'); lg.addColorStop(0.35, hex + '99'); lg.addColorStop(0.75, hex);
+          lg.addColorStop(0.93, '#fff4e0'); lg.addColorStop(1, '#fff4e000');
+        }
+        g.fillStyle = lg; g.fillRect(0, 0, w, h);
+        g.globalCompositeOperation = 'destination-in';         // soft edges across the streak
+        const mask = g.createLinearGradient(0, 0, 0, h);
+        mask.addColorStop(0, 'rgba(0,0,0,0)'); mask.addColorStop(0.3, 'rgba(0,0,0,1)');
+        mask.addColorStop(0.7, 'rgba(0,0,0,1)'); mask.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = mask; g.fillRect(0, 0, w, h);
+        map.set(hex, s);
+        return s;
+      }
+
+      // Sparks rise up a flow box turned to cfg.dir (see Overlay.flowFrame), like the embers.
+      let flow = Overlay.flowFrame(api.W, api.H, cfg.dir);
+      const fromEdge = () => cfg.from === 'bottom';
+      const target = () => Math.round(cfg.count * (fromEdge() ? flow.area : 1));
+
+      function spawn(p, anywhere) {
+        const s = api.scale, W = flow.W, H = flow.H;
+        p.z = rand(0.45, 1);
+        p.life = rand(1.6, 3.8) * (fromEdge() ? H / api.H : 1);
+        p.age = anywhere ? rand(0, p.life * 0.7) : 0;
+        p.th = rand(0.7, 1.3);
+        p.up = rand(0.7, 1.35);                          // its own rise speed
+        p.vx = rand(-60, 60) * s;                        // sideways speed, nudged by the veering
+        p.ph = rand(0, 100); p.wf = rand(1.5, 4); p.fl = rand(10, 22);
+        p.color = api.pickColor();
+        if (cfg.from === 'hudbar' && !anywhere) {
+          [p.x, p.y] = flow.toField(rand(0, api.W), api.H - BAR_FROM_BOTTOM * s + rand(-6, 6) * s);
+        } else if (anywhere || cfg.from === 'everywhere') {
+          if (fromEdge()) { p.x = rand(0, W); p.y = rand(0, H); }
+          else [p.x, p.y] = flow.toField(rand(0, api.W), rand(0, api.H));
+        } else {
+          p.x = rand(0, W);
+          p.y = H + rand(0, 60) * s;
+        }
+        return p;
+      }
+
+      const sparks = [];
+      function syncCount() {
+        const need = target() - sparks.length;
+        for (let i = 0; i < need; i++) sparks.push(spawn({}, true));
+      }
+      syncCount();
+
+      function reflow() {
+        const old = flow;
+        flow = Overlay.flowFrame(api.W, api.H, cfg.dir);
+        for (const p of sparks) [p.x, p.y] = flow.toField(...old.toScreen(p.x, p.y));
+      }
+
+      return {
+        change(key) {
+          if (key === 'dir' || key === 'reset') reflow();
+          if (key === 'count' || key === 'dir' || key === 'from' || key === 'reset') syncCount();
+          if (key === 'colors' || key === 'reset') for (const p of sparks) p.color = api.pickColor();
+          if (key === 'from') for (const p of sparks) spawn(p, true);
+        },
+
+        resize() { reflow(); },
+
+        frame(dt, t) {
+          const s = api.scale, want = target();
+          ctx.save();
+          flow.apply(ctx);
+          ctx.globalCompositeOperation = 'lighter';
+          for (let i = 0; i < sparks.length; i++) {
+            const p = sparks[i];
+            p.age += dt;
+            const pr = p.age / p.life;
+            // fast at first, slowing a little as they burn out
+            const vy = -380 * cfg.speed * s * p.up * (0.55 + 0.45 * p.z) * (1 - 0.35 * pr);
+            const push = (Math.sin(t * p.wf + p.ph) + 0.6 * Math.sin(t * p.wf * 2.7 + p.ph * 1.3)) * 260 * cfg.jitter * s
+                       + api.gustAt(t + p.ph) * 40 * s;
+            p.vx += (push - p.vx * 1.8) * dt;
+            p.x += p.vx * dt;
+            p.y += vy * dt;
+            if (p.age >= p.life || p.y < -40 * s) {
+              if (sparks.length > want) { sparks[i] = sparks[sparks.length - 1]; sparks.pop(); i--; continue; }
+              spawn(p, false);
+              continue;
+            }
+            const fade = Math.min(1, pr / 0.06) * (pr > 0.6 ? 1 - (pr - 0.6) / 0.4 : 1);
+            const fl = 1 - cfg.flicker * 0.7 * (0.5 + 0.5 * Math.sin(t * p.fl + p.ph)) * (0.6 + 0.4 * Math.sin(t * p.fl * 2.3));
+            const a = cfg.opacity * fade * fl * (0.6 + 0.4 * p.z);
+            if (a <= 0.01) continue;
+            const v = Math.hypot(p.vx, vy);
+            const len = Math.max(3 * s, v * 0.09 * cfg.length * (0.6 + 0.4 * p.z));
+            const th = Math.max(0.6, 3.2 * cfg.size * s * p.th * (0.5 + 0.5 * p.z) * (1 - 0.4 * pr));
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(Math.atan2(vy, p.vx));
+            if (cfg.glow > 0) {
+              const hh = th * (3 + 4 * cfg.glow);
+              ctx.globalAlpha = a * Math.min(1, cfg.glow);
+              ctx.drawImage(sprite(halos, p.color, true), -len * 1.2, -hh / 2, len * 1.3, hh);
+            }
+            ctx.globalAlpha = a;
+            ctx.drawImage(sprite(cores, p.color, false), -len, -th, len + th, th * 2);
+            ctx.restore();
+          }
+          ctx.restore();
+        },
+      };
+    },
+  });
+})();
+</script>
+</body>
+</html>

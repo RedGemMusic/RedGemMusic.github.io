@@ -44,6 +44,13 @@
       "manual": false,
       "settings": ["count", "speed", "dir", "size", "wiggle", "flicker", "glow", "from", "opacity", "colors"]
     },
+    "sparks": {
+      "name": "Rising Sparks",
+      "sub": "Thin, fast streaks shooting upward",
+      "file": "spark-rise.html",
+      "manual": false,
+      "settings": ["count", "speed", "dir", "length", "size", "jitter", "flicker", "glow", "from", "opacity", "colors"]
+    },
     "bubbles": {
       "name": "Bubbles",
       "sub": "Bubbles rising and popping",
