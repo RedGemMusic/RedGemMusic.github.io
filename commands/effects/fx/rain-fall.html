@@ -18,7 +18,9 @@
   URL params (all optional; they override saved settings):
     count    drops on screen           0 – 1500
     speed    fall speed multiplier     0.3 – 2.5
-    dir      fall direction in degrees 0 = straight down, positive = toward the right   -45 – 45
+    dir      direction in degrees      0 = straight down, positive = toward the right,  -180 – 180
+                                       ±180 = straight up. Drops land and splash only while they
+                                       fall (within about 70° of straight down); otherwise they fly past
     length   streak length multiplier  0.3 – 2.5
     gust     wind gusts (the angle sways by up to 10° × gust)                           0 – 2
     opacity  overall opacity           0.1 – 1
@@ -45,7 +47,7 @@
     fields: [
       { k: 'count',   label: 'Amount',        min: 0,    max: 1500, step: 10,   fmt: v => String(v) },
       { k: 'speed',   label: 'Fall speed',    min: 0.3,  max: 2.5,  step: 0.05, fmt: v => v.toFixed(2) + '×' },
-      { k: 'dir',     label: 'Direction',     min: -45,  max: 45,   step: 1,    fmt: v => v + '°', arrow: true },
+      { k: 'dir',     label: 'Direction',     min: -180, max: 180,  step: 1,    fmt: v => v + '°', arrow: true },
       { k: 'length',  label: 'Streak length', min: 0.3,  max: 2.5,  step: 0.05, fmt: v => v.toFixed(2) + '×' },
       { k: 'gust',    label: 'Wind gusts',    min: 0,    max: 2,    step: 0.05, fmt: v => v.toFixed(2) },
       { k: 'opacity', label: 'Opacity',       min: 0.1,  max: 1,    step: 0.05, fmt: v => Math.round(v * 100) + '%' },
@@ -78,9 +80,14 @@
       const MAX_RIPPLES = 600, MAX_BEADS = 2400;
 
       const drops = [], ripples = [], beads = [];
-      let clock = 0;                    // simulation time, for the gust angle at respawn
 
-      const angleAt = t => (cfg.dir + api.gustAt(t) * cfg.gust * 10) * Math.PI / 180;
+      // Drops fall straight down a flow box turned to cfg.dir (see Overlay.flowFrame);
+      // gusts sway each drop's angle inside the box by up to 10° × gust.
+      let flow = Overlay.flowFrame(api.W, api.H, -cfg.dir);
+      const gustAngle = t => api.gustAt(t) * cfg.gust * 10 * Math.PI / 180;
+      // Landing and splashing need the rain to be falling: within ~70° of straight down.
+      const lands = () => Math.cos(cfg.dir * Math.PI / 180) > 0.35;
+      const target = () => Math.round(cfg.count * flow.area);   // same density on screen at any angle
 
       function groundFor(z) {
         const s = api.scale;
@@ -94,19 +101,27 @@
         d.v = 950 + 950 * d.z;            // px/s along the fall at speed 1
         d.len = 10 + 26 * d.z;            // px at length 1
         d.ground = groundFor(d.z);
-        // Spawn wide enough that the slant still covers the whole frame by the time drops land.
-        const drift = Math.tan(angleAt(clock)) * d.ground;
-        d.x = rand(Math.min(0, -drift) - 20 * s, api.W + Math.max(0, -drift) + 20 * s);
-        const lenPx = d.len * cfg.length * s;
-        d.y = onScreen ? rand(-lenPx, d.z >= SPLASH_Z ? d.ground : api.H)
-                       : rand(-lenPx - 90 * s, -lenPx);
+        const lenPx = d.len * cfg.length * s, pad = 60 * s;
+        for (let tries = 0; tries < 6; tries++) {
+          d.x = rand(-pad, flow.W + pad);
+          d.y = onScreen ? rand(-lenPx, flow.H) : rand(-lenPx - 90 * s, -lenPx);
+          // a near drop must not start below the ground it would land on
+          if (!onScreen || d.z < SPLASH_Z || !lands() || flow.toScreen(d.x, d.y)[1] < d.ground) break;
+        }
         return d;
       }
 
       // New drops appear on screen at once; surplus ones are dropped as they land or leave.
       function syncCount() {
-        const need = Math.round(cfg.count) - drops.length;
+        const need = target() - drops.length;
         for (let i = 0; i < need; i++) drops.push(resetDrop({}, true));
+      }
+
+      // A new angle or window size: keep every drop where it is on screen.
+      function reflow() {
+        const old = flow;
+        flow = Overlay.flowFrame(api.W, api.H, -cfg.dir);
+        for (const d of drops) [d.x, d.y] = flow.toField(...old.toScreen(d.x, d.y));
       }
 
       function reground() {
@@ -212,18 +227,20 @@
 
       return {
         change(key) {
-          if (key === 'count' || key === 'reset') syncCount();
+          if (key === 'dir' || key === 'reset') reflow();
+          if (key === 'count' || key === 'dir' || key === 'reset') syncCount();
           if (key === 'land' || key === 'reset') reground();
         },
 
-        resize() { reground(); },
+        resize() { reflow(); reground(); },
 
         frame(dt, t) {
-          clock = t;
-          const scale = api.scale, H = api.H, op = cfg.opacity;
-          const th = angleAt(t), sin = Math.sin(th), cos = Math.cos(th), tan = Math.tan(th);
+          const scale = api.scale, op = cfg.opacity;
+          const g = gustAngle(t), sin = Math.sin(g), cos = Math.cos(g);   // fall direction inside the box
+          const [ssx, ssy] = flow.vec(sin, cos);                          // ... and on screen
+          const landing = lands() && ssy > 0.05;
           const speed = cfg.speed * scale, lenScale = cfg.length * scale;
-          const target = Math.round(cfg.count);
+          const want = target();
 
           // --- move ---
           for (let i = 0; i < drops.length; i++) {
@@ -231,30 +248,32 @@
             const v = d.v * speed;
             d.x += v * sin * dt;
             d.y += v * cos * dt;
-            let done = false;
-            if (d.z >= SPLASH_Z) {
-              if (d.y >= d.ground) {
+            const len = d.len * lenScale;
+            let done = d.y - len > flow.H || d.x < -len - 200 * scale || d.x > flow.W + len + 200 * scale;
+            if (!done && landing && d.z >= SPLASH_Z) {
+              const [sx, sy] = flow.toScreen(d.x, d.y);
+              if (sy >= d.ground) {
                 // Splash where the drop crossed the ground, not where it overshot to.
-                if (cfg.splash) spawnSplash(d.x - (d.y - d.ground) * tan, d.ground, d.z);
+                if (cfg.splash) spawnSplash(sx - (sy - d.ground) * ssx / ssy, d.ground, d.z);
                 done = true;
               }
-            } else if (d.y - d.len * lenScale > H) {
-              done = true;                   // far drops fall past everything
             }
             if (done) {
-              if (drops.length > target) { drops[i] = drops[drops.length - 1]; drops.pop(); i--; continue; }
+              if (drops.length > want) { drops[i] = drops[drops.length - 1]; drops.pop(); i--; continue; }
               resetDrop(d, false);
             }
           }
           for (const r of ripples) r.age += dt;
           compact(ripples, r => r.age < r.life);
-          const g = GRAVITY * scale;
-          for (const b of beads) { b.vy += g * dt; b.x += b.vx * dt; b.y += b.vy * dt; }
+          const gv = GRAVITY * scale;
+          for (const b of beads) { b.vy += gv * dt; b.x += b.vx * dt; b.y += b.vy * dt; }
           compact(beads, b => !(b.vy > 0 && b.y >= b.ground));
 
           drawLightning(dt);
 
           // --- draw: one path per depth batch, so a few hundred drops cost a few strokes ---
+          ctx.save();
+          flow.apply(ctx);
           ctx.lineCap = 'round';
           let lo = 0;
           for (const b of BUCKETS) {
@@ -262,9 +281,8 @@
             for (const d of drops) {
               if (d.z < lo || d.z >= b.max) continue;
               const len = d.len * lenScale;
-              const hy = d.z >= SPLASH_Z ? Math.min(d.y, d.ground) : d.y;
-              ctx.moveTo(d.x - sin * len, hy - cos * len);
-              ctx.lineTo(d.x, hy);
+              ctx.moveTo(d.x - sin * len, d.y - cos * len);
+              ctx.lineTo(d.x, d.y);
             }
             if (cfg.shading) {
               ctx.lineWidth = (b.width + 1.6) * scale;
@@ -276,6 +294,7 @@
             ctx.stroke();
             lo = b.max;
           }
+          ctx.restore();
 
           for (const r of ripples) {
             const p = r.age / r.life;

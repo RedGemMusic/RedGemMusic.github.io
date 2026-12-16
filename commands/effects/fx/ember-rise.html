@@ -12,12 +12,14 @@
   URL params (all optional; ?config shows the settings panel, C toggles it):
     count    embers on screen          0 – 600
     speed    rise speed multiplier     0.2 – 3
-    dir      lean in degrees           -60 – 60 (positive = drifts right)
+    dir      direction in degrees      0 = straight up, positive = toward the right,  -180 – 180
+                                       (±180 = straight down)
     size     ember size multiplier     0.3 – 3
     wiggle   side-to-side wavering     0 – 3
     flicker  brightness flicker        0 – 1
     glow     halo around each ember    0 – 2
-    from     where they start          bottom = bottom of screen, hudbar = top of the info bar,
+    from     where they start          bottom = the edge they come from (the bottom when rising
+                                       straight up), hudbar = top of the info bar,
                                        everywhere = anywhere on screen
     opacity  overall opacity           0.1 – 1
     colors   hex:weight list
@@ -46,13 +48,13 @@
     fields: [
       { k: 'count',   label: 'Amount',     min: 0,   max: 600, step: 5,    fmt: v => String(v) },
       { k: 'speed',   label: 'Rise speed', min: 0.2, max: 3,   step: 0.05, fmt: v => v.toFixed(2) + '×' },
-      { k: 'dir',     label: 'Lean',       min: -60, max: 60,  step: 1,    fmt: v => v + '°' },
+      { k: 'dir',     label: 'Direction',  min: -180, max: 180, step: 1,   fmt: v => v + '°', arrow: 'up' },
       { k: 'size',    label: 'Size',       min: 0.3, max: 3,   step: 0.05, fmt: v => v.toFixed(2) + '×' },
       { k: 'wiggle',  label: 'Wavering',   min: 0,   max: 3,   step: 0.05, fmt: v => v.toFixed(2) },
       { k: 'flicker', label: 'Flicker',    min: 0,   max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
       { k: 'glow',    label: 'Glow',       min: 0,   max: 2,   step: 0.05, fmt: v => v.toFixed(2) },
       { k: 'from',    label: 'Rise from',  type: 'choice',
-        options: [['bottom', 'Bottom of screen'], ['hudbar', 'Top of info bar'], ['everywhere', 'Everywhere']] },
+        options: [['bottom', 'Edge of screen'], ['hudbar', 'Top of info bar'], ['everywhere', 'Everywhere']] },
       { k: 'opacity', label: 'Opacity',    min: 0.1, max: 1,   step: 0.05, fmt: v => Math.round(v * 100) + '%' },
     ],
     palettes: PALETTES,
@@ -79,40 +81,62 @@
         return s;
       }
 
+      // Embers rise straight up a flow box turned to cfg.dir (see Overlay.flowFrame).
+      let flow = Overlay.flowFrame(api.W, api.H, cfg.dir);
+      const fromEdge = () => cfg.from === 'bottom';
+      // From the edge, the box is bigger than the screen when turned: more embers, living
+      // long enough to cross it, keep the look the same at any angle.
+      const target = () => Math.round(cfg.count * (fromEdge() ? flow.area : 1));
+
       function spawn(e, anywhere) {
-        const s = api.scale, W = api.W, H = api.H;
+        const s = api.scale, W = flow.W, H = flow.H;
         e.z = rand(0.4, 1);
-        e.life = rand(4, 9);
+        e.life = rand(4, 9) * (fromEdge() ? H / api.H : 1);
         e.age = anywhere ? rand(0, e.life * 0.6) : 0;
         e.sz = rand(0.6, 1.4);
         e.vr = rand(0.7, 1.3);
         e.ph = rand(0, 100); e.wf = rand(0.5, 1.6); e.fl = rand(6, 14);
         e.color = api.pickColor();
-        const drift = Math.tan(cfg.dir * Math.PI / 180) * H;   // start wide enough to cover the lean
-        e.x = rand(Math.min(0, -drift), W + Math.max(0, -drift));
-        if (anywhere || cfg.from === 'everywhere') e.y = rand(0, H);
-        else if (cfg.from === 'hudbar') e.y = H - BAR_FROM_BOTTOM * s + rand(-6, 6) * s;
-        else e.y = H + rand(0, 40) * s;
+        if (cfg.from === 'hudbar' && !anywhere) {        // a point on the info bar's top edge, on screen
+          [e.x, e.y] = flow.toField(rand(0, api.W), api.H - BAR_FROM_BOTTOM * s + rand(-6, 6) * s);
+        } else if (anywhere || cfg.from === 'everywhere') {
+          if (fromEdge()) { e.x = rand(0, W); e.y = rand(0, H); }
+          else [e.x, e.y] = flow.toField(rand(0, api.W), rand(0, api.H));
+        } else {                                          // the box's bottom edge: where they come from
+          e.x = rand(0, W);
+          e.y = H + rand(0, 40) * s;
+        }
         return e;
       }
 
       const embers = [];
       function syncCount() {
-        const need = Math.round(cfg.count) - embers.length;
+        const need = target() - embers.length;
         for (let i = 0; i < need; i++) embers.push(spawn({}, true));
       }
       syncCount();
 
+      // A new angle or window size: keep every ember where it is on screen.
+      function reflow() {
+        const old = flow;
+        flow = Overlay.flowFrame(api.W, api.H, cfg.dir);
+        for (const e of embers) [e.x, e.y] = flow.toField(...old.toScreen(e.x, e.y));
+      }
+
       return {
         change(key) {
-          if (key === 'count' || key === 'reset') syncCount();
+          if (key === 'dir' || key === 'reset') reflow();
+          if (key === 'count' || key === 'dir' || key === 'from' || key === 'reset') syncCount();
           if (key === 'colors' || key === 'reset') for (const e of embers) e.color = api.pickColor();
           if (key === 'from') for (const e of embers) spawn(e, true);
         },
 
+        resize() { reflow(); },
+
         frame(dt, t) {
-          const s = api.scale, target = Math.round(cfg.count);
-          const lean = Math.tan(cfg.dir * Math.PI / 180);
+          const s = api.scale, want = target();
+          ctx.save();
+          flow.apply(ctx);
           ctx.globalCompositeOperation = 'lighter';
           for (let i = 0; i < embers.length; i++) {
             const e = embers[i];
@@ -120,9 +144,9 @@
             const v = 130 * cfg.speed * s * e.vr * (0.5 + 0.5 * e.z);
             e.y -= v * dt;
             const wob = (Math.sin(t * e.wf + e.ph) + 0.5 * Math.sin(t * e.wf * 2.3 + e.ph * 1.7)) * 22 * cfg.wiggle * s;
-            e.x += (lean * v + wob * 0.9 + api.gustAt(t + e.ph) * 10 * s) * dt;
+            e.x += (wob * 0.9 + api.gustAt(t + e.ph) * 10 * s) * dt;
             if (e.age >= e.life || e.y < -20 * s) {
-              if (embers.length > target) { embers[i] = embers[embers.length - 1]; embers.pop(); i--; continue; }
+              if (embers.length > want) { embers[i] = embers[embers.length - 1]; embers.pop(); i--; continue; }
               spawn(e, false);
               continue;
             }
@@ -140,7 +164,7 @@
             ctx.globalAlpha = a;
             ctx.drawImage(sprite(cores, e.color, false), e.x - r * 1.6, e.y - r * 1.6, r * 3.2, r * 3.2);
           }
-          ctx.globalCompositeOperation = 'source-over';
+          ctx.restore();
         },
       };
     },

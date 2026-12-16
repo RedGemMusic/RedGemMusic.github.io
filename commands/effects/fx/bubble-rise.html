@@ -12,10 +12,11 @@
   URL params (all optional; ?config shows the settings panel, C toggles it):
     count    bubbles on screen         0 – 300
     speed    rise speed multiplier     0.2 – 3
-    dir      drift in degrees          -45 – 45 (positive = drifts right)
+    dir      direction in degrees      0 = straight up, positive = toward the right,  -180 – 180
+                                       (±180 = straight down)
     size     bubble size multiplier    0.3 – 3
     wobble   side-to-side wobble       0 – 3
-    pop      bubbles burst on the way up   1 = on, 0 = off (off: they leave at the top)
+    pop      bubbles burst on the way  1 = on, 0 = off (off: they leave the screen)
     opacity  overall opacity           0.1 – 1
     colors   hex:weight list (the tint of rims and highlights)
 -->
@@ -42,7 +43,7 @@
     fields: [
       { k: 'count',   label: 'Amount',     min: 0,   max: 300, step: 1,    fmt: v => String(v) },
       { k: 'speed',   label: 'Rise speed', min: 0.2, max: 3,   step: 0.05, fmt: v => v.toFixed(2) + '×' },
-      { k: 'dir',     label: 'Drift',      min: -45, max: 45,  step: 1,    fmt: v => v + '°' },
+      { k: 'dir',     label: 'Direction',  min: -180, max: 180, step: 1,   fmt: v => v + '°', arrow: 'up' },
       { k: 'size',    label: 'Size',       min: 0.3, max: 3,   step: 0.05, fmt: v => v.toFixed(2) + '×' },
       { k: 'wobble',  label: 'Wobble',     min: 0,   max: 3,   step: 0.05, fmt: v => v.toFixed(2) },
       { k: 'pop',     label: 'Pop',        type: 'toggle' },
@@ -80,13 +81,17 @@
         return s;
       }
 
+      // Bubbles rise straight up a flow box turned to cfg.dir (see Overlay.flowFrame), but
+      // are drawn at their screen position so the highlight stays top-left at any angle.
+      let flow = Overlay.flowFrame(api.W, api.H, cfg.dir);
+      const target = () => Math.round(cfg.count * flow.area);   // same density on screen at any angle
+
       function spawn(b, onScreen) {
-        const s = api.scale, H = api.H;
+        const s = api.scale, H = flow.H;
         b.r = (6 + 26 * Math.pow(Math.random(), 2.2)) * s;       // mostly small, a few large
         b.ph = rand(0, 100); b.wf = rand(1, 2.4); b.sq = rand(2, 5);
         b.color = api.pickColor();
-        const drift = Math.tan(cfg.dir * Math.PI / 180) * H;
-        b.x = rand(Math.min(0, -drift), api.W + Math.max(0, -drift));
+        b.x = rand(0, flow.W);
         b.y = onScreen ? rand(0, H) : H + b.r * cfg.size + rand(0, 60) * s;
         b.popY = rand(-0.1, 0.55) * H;
         b.fade = onScreen ? 0 : 1;
@@ -95,35 +100,50 @@
 
       const bubbles = [], pops = [];
       function syncCount() {
-        const need = Math.round(cfg.count) - bubbles.length;
+        const need = target() - bubbles.length;
         for (let i = 0; i < need; i++) bubbles.push(spawn({}, true));
       }
       syncCount();
 
+      // A new angle or window size: keep every bubble where it is on screen.
+      function reflow() {
+        const old = flow;
+        flow = Overlay.flowFrame(api.W, api.H, cfg.dir);
+        for (const b of bubbles) {
+          const [x, y] = flow.toField(...old.toScreen(b.x, b.y));
+          b.popY += y - b.y;                // the same distance still to go before it pops
+          b.x = x; b.y = y;
+        }
+      }
+
       return {
+        resize() { reflow(); },
+
         change(key) {
-          if (key === 'count' || key === 'reset') syncCount();
+          if (key === 'dir' || key === 'reset') reflow();
+          if (key === 'count' || key === 'dir' || key === 'reset') syncCount();
           if (key === 'colors' || key === 'reset') for (const b of bubbles) b.color = api.pickColor();
         },
 
         frame(dt, t) {
-          const s = api.scale, target = Math.round(cfg.count), lean = Math.tan(cfg.dir * Math.PI / 180);
+          const s = api.scale, want = target();
           for (let i = 0; i < bubbles.length; i++) {
             const b = bubbles[i];
             const R = b.r * cfg.size;
             const v = (40 + 9 * Math.sqrt(R / s)) * cfg.speed * s;   // bigger bubbles rise faster
             b.y -= v * dt;
-            b.x += (lean * v + Math.cos(t * b.wf + b.ph) * 26 * cfg.wobble * s) * dt;
+            b.x += Math.cos(t * b.wf + b.ph) * 26 * cfg.wobble * s * dt;
             if (b.fade < 1) b.fade = Math.min(1, b.fade + dt * 1.2);
             if ((cfg.pop && b.y < b.popY) || b.y < -R - 10) {
-              if (cfg.pop && b.y >= -R) pops.push({ x: b.x, y: b.y, r: R, age: 0, color: b.color });
-              if (bubbles.length > target) { bubbles[i] = bubbles[bubbles.length - 1]; bubbles.pop(); i--; continue; }
+              if (cfg.pop && b.y >= -R) { const [px, py] = flow.toScreen(b.x, b.y); pops.push({ x: px, y: py, r: R, age: 0, color: b.color }); }
+              if (bubbles.length > want) { bubbles[i] = bubbles[bubbles.length - 1]; bubbles.pop(); i--; continue; }
               spawn(b, false);
               continue;
             }
             const sq = 1 + 0.06 * Math.sin(t * b.sq + b.ph) * Math.min(1, cfg.wobble);
             ctx.globalAlpha = cfg.opacity * b.fade;
-            ctx.drawImage(sprite(b.color), b.x - R * sq, b.y - R / sq, R * 2 * sq, R * 2 / sq);
+            const [sx, sy] = flow.toScreen(b.x, b.y);
+            ctx.drawImage(sprite(b.color), sx - R * sq, sy - R / sq, R * 2 * sq, R * 2 / sq);
           }
           // pops: a fast ring and a few droplets
           const POP = 0.28;

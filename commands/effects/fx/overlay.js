@@ -20,7 +20,8 @@
       name, storeKey,
       accent: { main, strong, hover },             // panel colours
       fields: [                                    // shown in this order, URL in this order
-        { k, label, min, max, step, fmt, arrow? }, // slider (the default type)
+        { k, label, min, max, step, fmt, arrow? }, // slider (the default type); arrow: true = a
+                                                   // direction (0 = down), 'up' = one with 0 = up
         { k, label, type: 'toggle' },              // on/off; URL 1/0
         { k, label, type: 'choice', options: [[value, label], ...] },
       ],
@@ -31,6 +32,7 @@
 
     api: canvas, ctx, cfg (the live settings), W, H, scale (getters, updated on resize),
          rand(a, b), clamp(v, a, b), pickColor() (weighted from cfg.colors), gustAt(t).
+    Overlay.flowFrame(W, H, deg) is for effects that can point any way (see below).
     The engine clears the canvas before every frame(dt, t). change(key) runs after a
     setting changes: a field's key, 'colors', or 'reset'.
 
@@ -52,6 +54,24 @@
   // Smooth pseudo-random wind from layered sines, roughly in [-1, 1].
   function gustAt(time) {
     return 0.55 * Math.sin(time * 0.21) + 0.3 * Math.sin(time * 0.53 + 1.7) + 0.15 * Math.sin(time * 1.31 + 4.2);
+  }
+
+  // A flow box for effects that turn a full 360°: the effect simulates as if it ran
+  // straight down (or up) in a box of size W x H (fields), drawn turned by deg (clockwise)
+  // about the screen centre. The box is just big enough to cover the screen at that angle;
+  // area = box area / screen area (scale the count by it to keep the same density on screen).
+  // apply(ctx) turns the canvas so drawing in box coordinates lands on screen;
+  // toScreen / toField convert points, vec turns a direction from box to screen.
+  function flowFrame(W, H, deg) {
+    const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    const fw = W * Math.abs(c) + H * Math.abs(s), fh = W * Math.abs(s) + H * Math.abs(c);
+    return {
+      W: fw, H: fh, area: (fw * fh) / (W * H),
+      apply(ctx) { ctx.translate(W / 2, H / 2); ctx.rotate(a); ctx.translate(-fw / 2, -fh / 2); },
+      toScreen(x, y) { const u = x - fw / 2, v = y - fh / 2; return [W / 2 + u * c - v * s, H / 2 + u * s + v * c]; },
+      toField(x, y) { const u = x - W / 2, v = y - H / 2; return [fw / 2 + u * c + v * s, fh / 2 - u * s + v * c]; },
+      vec(x, y) { return [x * c - y * s, x * s + y * c]; },
+    };
   }
 
   const toColors = list => list.map(([c, w]) => ({ c, w }));
@@ -283,7 +303,7 @@
       row.className = 'row';
       const t = typeOf(f);
       const id = 'f_' + f.k;
-      const arrow = f.arrow ? ` <span class="arrow" id="arrow_${f.k}">↓</span>` : '';
+      const arrow = f.arrow ? ` <span class="arrow" id="arrow_${f.k}">${f.arrow === 'up' ? '↑' : '↓'}</span>` : '';
       if (t === 'toggle') {
         row.innerHTML = `<label for="${id}">${f.label}</label><input id="${id}" type="checkbox"><output></output>`;
       } else if (t === 'choice') {
@@ -315,7 +335,7 @@
       else {
         input.value = cfg[k];
         out.textContent = f.fmt(cfg[k]);
-        if (f.arrow) $('arrow_' + k).style.transform = `rotate(${-cfg[k]}deg)`;
+        if (f.arrow) $('arrow_' + k).style.transform = `rotate(${f.arrow === 'up' ? cfg[k] : -cfg[k]}deg)`;
       }
     }
 
@@ -447,5 +467,5 @@
     window.overlay = { cfg, api, step, set, def, toQuery: () => toQuery(cfg) };
   }
 
-  window.Overlay = { run, toColors, normHex, clamp, rand, gustAt };
+  window.Overlay = { run, toColors, normHex, clamp, rand, gustAt, flowFrame };
 })();

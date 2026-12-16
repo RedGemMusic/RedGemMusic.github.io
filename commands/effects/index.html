@@ -15,7 +15,8 @@
          (EffectManager) reads. Every viewer-facing word is approved by the owner.
          Song search reads /playlist/data/library.json (PublishPlaylist.py, every 15 min):
          each song row's last field is its SongID, and "effects" holds each song's cues
-         (Music\Special Effects). -->
+         (Music\Special Effects). "Download .json" builds the same song-effects-v1 file the
+         bot would write for the command, named <SongID>.json, to save into that folder by hand. -->
     <style>
         @property --shine { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
         @keyframes border-shine { to { --shine: 360deg; } }
@@ -195,6 +196,7 @@
                 <div id="shorthand"></div>
                 <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
                     <button class="primary" id="copy">Copy command</button>
+                    <button id="export" title="Pick a song first">Download .json</button>
                     <span class="muted" id="count"></span>
                 </div>
             </div>
@@ -615,11 +617,51 @@
         }
         return ['!effect', song ? song.id : null, cues.join('; ')].filter(x => x != null).join(' ');
     }
+    // The song-effects-v1 file the bot would write for this command (EffectManager.parse_shorthand).
+    function cueObject() {
+        const { def, key } = current, c = cfg(), cue = { effect: key };
+        if (timing.start) cue.start = timing.start;
+        if (timing.end) cue.end = timing.end;
+        if (timing.fadeIn !== DEFAULT_FADE || timing.fadeOut !== DEFAULT_FADE) {
+            if (timing.fadeIn === timing.fadeOut) cue.fade = timing.fadeIn;
+            else { cue.fadeIn = timing.fadeIn; cue.fadeOut = timing.fadeOut; }
+        }
+        const settings = {};
+        for (const f of def.fields) {
+            const v = c[f.k], d = def.defaults[f.k], t = typeOf(f);
+            if (t === 'toggle') { if (!!v !== !!d) settings[f.k] = !!v; }
+            else if (t === 'choice') { if (v !== d) settings[f.k] = v; }
+            else if (Math.abs(v - d) > 1e-9) settings[f.k] = +num(v);
+        }
+        if (def.palettes && !sameColors(c.colors, def.defaults.colors)) {
+            settings.colors = c.colors.map(x => x.c.slice(1).toLowerCase() + ':' + num(x.w)).join(',');
+        }
+        if (Object.keys(settings).length) cue.settings = settings;
+        return cue;
+    }
+    function effectFile() {
+        const cues = [cueObject()];
+        if (keepOthers) cuesOf(song).forEach((c, i) => { if (i !== editing && effects[c.effect]) cues.push(c); });
+        const now = new Date(), p2 = n => String(n).padStart(2, '0');
+        const stamp = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())} ${p2(now.getHours())}:${p2(now.getMinutes())}:${p2(now.getSeconds())}`;
+        return { format: 'song-effects-v1', songId: song.id, by: 'Stream Effects page', generated: stamp, cues };
+    }
+    $('export').addEventListener('click', () => {
+        if (!current || !song) return;
+        const blob = new Blob([JSON.stringify(effectFile(), null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = song.id + '.json';
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    });
+
     const TIME_RE = /^(\d+:)?\d{1,2}(\.\d+)?$|^\d+(\.\d+)?$/;
     function update() {
         const s = shorthand();
         $('shorthand').textContent = s || (song ? `Pick an effect for ${song.title}.` : 'Pick an effect.');
         $('copy').disabled = !s;
+        $('export').disabled = !s || !song;
+        $('export').title = !song ? 'Pick a song first' : `Saves ${song.id}.json, the file this command makes`;
         const bad = [timing.start, timing.end].filter(t => t && !TIME_RE.test(t));
         $('count').className = 'muted' + (s.length > CHAT_LIMIT || bad.length ? ' warn' : '');
         $('count').textContent = !s ? '' : bad.length ? 'Times look like 1:30 or 90.'
