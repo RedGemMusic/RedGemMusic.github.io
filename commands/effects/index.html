@@ -22,6 +22,7 @@
         @keyframes border-shine { to { --shine: 360deg; } }
 
         * { margin: 0; padding: 0; box-sizing: border-box; }
+        [hidden] { display: none !important; }
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
             background: #1a1a1a; color: #e0e0e0; padding: 16px 16px 24px; line-height: 1.4;
@@ -123,23 +124,30 @@
         .muted { color: #999; font-size: 13px; }
         .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
-        /* ---- song search ---- */
-        #results { margin-top: 8px; max-height: 260px; overflow-y: auto; display: grid; gap: 4px; scrollbar-width: thin; scrollbar-color: #555 transparent; }
-        #results .head { font-size: 12px; color: #999; text-transform: uppercase; letter-spacing: .05em; margin: 2px 0; }
-        .result { display: block; width: 100%; text-align: left; padding: 6px 9px; background: #222; border-color: #3a3a3a; }
-        .result:hover { background: #333; }
+        /* ---- song bar: one slim card above the stream view; search results drop down over the page ---- */
+        .songbar { margin-bottom: 12px; display: grid; gap: 8px; }
+        .songrow { display: grid; grid-template-columns: auto minmax(200px, 1.4fr) minmax(180px, 1fr); gap: 10px; align-items: center; }
+        .songrow h2 { margin: 0; }
+        @media (max-width: 700px) { .songrow { grid-template-columns: 1fr; } }
+        .searchwrap { position: relative; }
+        #results { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 50; min-width: 320px;
+                   max-height: 340px; overflow-y: auto; display: grid; gap: 4px; padding: 6px; background: #262626;
+                   border: 1px solid #444; border-radius: 8px; box-shadow: 0 12px 32px rgba(0,0,0,.55);
+                   scrollbar-width: thin; scrollbar-color: #555 transparent; }
+        .result { display: block; width: 100%; text-align: left; padding: 6px 9px; background: #1f1f1f; border-color: #3a3a3a; }
+        .result:hover, .result:focus { background: #333; outline: none; }
         .result .t { color: #fff; }
         .result .g { color: #aaa; font-size: 13px; }
-        .result .id, .sel .id { color: #777; font-size: 12px; font-variant-numeric: tabular-nums; margin-left: 6px; }
+        .result .id, #songSel .id { color: #777; font-size: 12px; font-variant-numeric: tabular-nums; margin-left: 6px; }
         .fxline { color: #ffb37a; font-size: 13px; margin-top: 2px; }
-        .sel { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: start; }
-        .sel .t { color: #fff; font-weight: 600; }
-        .sel .g { color: #aaa; font-size: 13px; }
-        .cues { margin-top: 8px; display: grid; gap: 5px; }
-        .cue { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; background: #222;
-               border-radius: 6px; padding: 5px 8px; font-size: 13px; border: 1px solid transparent; }
+        #songSel { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 14px;
+                   border-top: 1px solid #383838; padding-top: 8px; }
+        #songSel .t { color: #fff; font-weight: 600; }
+        #songSel .g { color: #aaa; font-size: 13px; }
+        .cue { display: inline-flex; gap: 6px; align-items: center; background: #222; border-radius: 6px;
+               padding: 3px 4px 3px 8px; font-size: 13px; border: 1px solid #3a3a3a; }
         .cue.editing { border-color: #d96a38; }
-        .check { display: flex; gap: 7px; align-items: center; font-size: 13px; color: #ccc; margin-top: 8px; }
+        .check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: #ccc; }
 
         /* ---- background: saturation across, brightness down; hue on its own slider ---- */
         #sv { position: relative; width: 100%; height: 130px; border-radius: 6px; cursor: crosshair; touch-action: none; }
@@ -176,6 +184,18 @@
         and send it in chat. Search for a song to set its effect at any time, or leave the song blank and send the command
         while the song is playing. The command replaces any effect the song already has.</p>
 
+    <div class="card songbar">
+        <div class="songrow">
+            <h2>Song</h2>
+            <div class="searchwrap">
+                <input type="search" id="search" placeholder="Loading the song list…" autocomplete="off" spellcheck="false" aria-label="Search for a song">
+                <div id="results" hidden></div>
+            </div>
+            <select id="withFx" aria-label="Songs with effects" disabled><option value="">Songs with effects</option></select>
+        </div>
+        <div id="songSel" hidden></div>
+    </div>
+
     <div class="layout">
         <div class="viewcol">
             <div id="stageWrap">
@@ -203,15 +223,6 @@
         </div>
 
         <div class="controls">
-            <div class="card">
-                <h2>Song</h2>
-                <div id="songPick">
-                    <input type="search" id="search" placeholder="Search by song or game" autocomplete="off" spellcheck="false" aria-label="Search for a song">
-                    <div id="results"><p class="muted">Loading the song list…</p></div>
-                </div>
-                <div id="songSel" hidden></div>
-            </div>
-
             <div class="card pair">
                 <div>
                     <h2>Effect</h2>
@@ -496,8 +507,30 @@
             key: [s[0], s[1], s[9] || '', s[10] || ''].join('\n').toLowerCase(),
         }));
         songFx = d.effects || {};
-        renderResults();
-    }).catch(() => { $('results').innerHTML = '<p class="muted">The song list couldn\'t be loaded.</p>'; });
+        $('search').placeholder = 'Search by song or game';
+        fillWithFx();
+    }).catch(() => { $('search').placeholder = 'The song list couldn\'t be loaded'; $('search').disabled = true; });
+
+    // The dropdown of songs that already have effects.
+    function fillWithFx() {
+        const sel = $('withFx'), list = songs.filter(s => cuesOf(s).length)
+            .sort((a, b) => a.game.localeCompare(b.game) || a.title.localeCompare(b.title));
+        sel.innerHTML = '';
+        const head = document.createElement('option'); head.value = '';
+        head.textContent = list.length ? `Songs with effects (${list.length})` : 'No songs have effects yet';
+        sel.append(head);
+        for (const s of list) {
+            const o = document.createElement('option'); o.value = s.id;
+            o.textContent = `${s.title} (${s.game}): ${cuesOf(s).map(describeCue).join(', ')}`;
+            sel.append(o);
+        }
+        sel.disabled = !list.length;
+    }
+    $('withFx').addEventListener('change', () => {
+        const s = songs.find(x => String(x.id) === $('withFx').value);
+        $('withFx').value = '';
+        if (s) selectSong(s);
+    });
 
     function resultButton(s) {
         const b = el('button', 'result');
@@ -505,28 +538,36 @@
         b.append(top, el('div', 'g', s.game));
         const cues = cuesOf(s);
         if (cues.length) b.append(el('div', 'fxline', '✨ ' + cues.map(describeCue).join(', ')));
-        b.addEventListener('click', () => selectSong(s));
+        b.addEventListener('click', () => { selectSong(s); closeResults(); });
         return b;
     }
+    function closeResults() { $('results').hidden = true; }
     function renderResults() {
         const box = $('results'), q = $('search').value.trim().toLowerCase();
         box.innerHTML = '';
-        let list, head;
-        if (!q) {
-            list = songs.filter(s => cuesOf(s).length);
-            head = list.length ? `Songs with effects (${list.length})` : '';
-            if (!list.length) { box.append(el('p', 'muted', 'No song has an effect yet. Search for one above.')); return; }
-        } else {
-            const words = q.split(/\s+/);
-            list = songs.filter(s => String(s.id) === q || words.every(w => s.key.includes(w)));
-            list.sort((a, b) => (String(b.id) === q) - (String(a.id) === q) || (cuesOf(b).length > 0) - (cuesOf(a).length > 0));
-            if (!list.length) { box.append(el('p', 'muted', 'No songs match.')); return; }
-        }
-        if (head) box.append(el('div', 'head', head));
+        if (!q || !songs.length) { closeResults(); return; }
+        const words = q.split(/\s+/);
+        const list = songs.filter(s => String(s.id) === q || words.every(w => s.key.includes(w)));
+        list.sort((a, b) => (String(b.id) === q) - (String(a.id) === q) || (cuesOf(b).length > 0) - (cuesOf(a).length > 0));
+        if (!list.length) box.append(el('p', 'muted', 'No songs match.'));
         for (const s of list.slice(0, MAX_RESULTS)) box.append(resultButton(s));
         if (list.length > MAX_RESULTS) box.append(el('p', 'muted', `${list.length - MAX_RESULTS} more: keep typing to narrow it down.`));
+        box.hidden = false;
     }
     $('search').addEventListener('input', renderResults);
+    $('search').addEventListener('focus', renderResults);
+    $('search').addEventListener('keydown', e => {
+        if (e.key === 'Escape') closeResults();
+        if (e.key === 'ArrowDown') { const f = $('results').querySelector('.result'); if (f) { e.preventDefault(); f.focus(); } }
+        if (e.key === 'Enter') { const f = $('results').querySelector('.result'); if (f) f.click(); }
+    });
+    $('results').addEventListener('keydown', e => {
+        const items = [...$('results').querySelectorAll('.result')], i = items.indexOf(document.activeElement);
+        if (e.key === 'ArrowDown' && i >= 0 && i < items.length - 1) { e.preventDefault(); items[i + 1].focus(); }
+        if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? items[i - 1] : $('search')).focus(); }
+        if (e.key === 'Escape') { closeResults(); $('search').focus(); }
+    });
+    document.addEventListener('pointerdown', e => { if (!e.target.closest('.searchwrap')) closeResults(); });
 
     function selectSong(s) {
         song = s; editing = -1; keepOthers = true;
@@ -536,40 +577,35 @@
     function clearSong() {
         song = null; editing = -1;
         $('hudTitle').textContent = 'Song Title'; $('hudGame').textContent = 'Game Name';
-        renderSong(); update(); $('search').focus();
+        renderSong(); update();
     }
-    function renderSong() {
+    function renderSong() {     // one line: the song, its effects, and what the command does with them
         const sel = $('songSel');
-        $('songPick').hidden = !!song; sel.hidden = !song;
+        sel.hidden = !song;
         sel.innerHTML = '';
         if (!song) return;
-        const info = el('div', 'sel');
-        const name = el('div'); name.append(el('span', 't', song.title), el('span', 'id', '#' + song.id));
-        const change = el('button', 'small', 'Change'); change.addEventListener('click', clearSong);
-        info.append(name, change, el('div', 'g', song.game));
-        sel.append(info);
+        const name = el('span'); name.append(el('span', 't', song.title), el('span', 'id', '#' + song.id));
+        const change = el('button', 'small', '✕'); change.title = 'Clear the song'; change.setAttribute('aria-label', 'Clear the song');
+        change.addEventListener('click', clearSong);
+        sel.append(name, el('span', 'g', song.game), change);
         const cues = cuesOf(song);
-        if (!cues.length) { sel.append(el('p', 'muted', 'No effect yet.')); return; }
-        const box = el('div', 'cues');
+        if (!cues.length) { sel.append(el('span', 'muted', 'No effect yet.')); return; }
         cues.forEach((c, i) => {
-            const row = el('div', 'cue' + (i === editing ? ' editing' : ''));
-            row.append(el('span', '', describeCue(c) + (effects[c.effect] ? '' : ': no longer exists, so a new command drops it')));
+            const chip = el('span', 'cue' + (i === editing ? ' editing' : ''));
+            chip.append(el('span', '', describeCue(c) + (effects[c.effect] ? '' : ' (no longer exists, so a new command drops it)')));
             const b = el('button', 'small', i === editing ? 'Editing' : 'Edit');
             b.disabled = !effects[c.effect] || i === editing;
-            if (!effects[c.effect]) b.title = 'This effect no longer exists';
             b.addEventListener('click', () => editCue(i));
-            row.append(b); box.append(row);
+            chip.append(b); sel.append(chip);
         });
-        sel.append(box);
-        const others = cues.length - (editing >= 0 ? 1 : 0);
-        if (others > 0) {
+        if (cues.length - (editing >= 0 ? 1 : 0) > 0) {
             const lab = el('label', 'check');
             const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = keepOthers;
             cb.addEventListener('change', () => { keepOthers = cb.checked; update(); });
             lab.append(cb, document.createTextNode(editing >= 0 ? 'Keep its other effects' : 'Keep its current effects'));
             sel.append(lab);
         }
-        const clr = el('button', 'small', 'Copy the command to clear its effects'); clr.style.marginTop = '8px';
+        const clr = el('button', 'small', 'Copy the command to clear its effects');
         clr.addEventListener('click', () => copyText(`!effect clear ${song.id}`, clr));
         sel.append(clr);
     }
@@ -675,7 +711,7 @@
         setTimeout(() => { btn.textContent = was; }, 1500);
     }
     $('copy').addEventListener('click', () => copyText(shorthand(), $('copy')));
-    effectsReady.then(() => { renderResults(); update(); });
+    effectsReady.then(() => { if (songs.length) fillWithFx(); update(); });
     update();
 
     // ---------- mithril fire (same shader and settings as music-hud.html) ----------
