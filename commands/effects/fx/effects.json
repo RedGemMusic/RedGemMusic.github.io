@@ -72,13 +72,6 @@
       "manual": false,
       "settings": ["density", "speed", "dir", "height", "place", "opacity", "colors"]
     },
-    "aurora": {
-      "name": "Aurora",
-      "sub": "Northern lights hanging from the top of the screen",
-      "file": "aurora.html",
-      "manual": false,
-      "settings": ["curtains", "reach", "speed", "wave", "rays", "opacity", "colors"]
-    },
     "swamp": {
       "name": "Swamp",
       "sub": "Will-o'-wisps, fireflies, gnats and dragonflies",

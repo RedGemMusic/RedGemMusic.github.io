@@ -8,11 +8,14 @@
     <!-- Stream Effects tester. Linked ONLY from the !effect row of the Chat Commands page
          (moderator section); not from the landing page, and noindex.
          fx/ holds COPIES of the stream's effect files from beefweb.root\Overlays
-         (overlay.js, overlay.css, petal-fall.html, rain-fall.html, effects.json): when an
+         (overlay.js, overlay.css, tumble.js, every effect page, effects.json): when an
          effect changes or one is added there, copy it here too, or the preview drifts from
          what the stream shows. The HUD sample (tier border, aura, shine, mithril fire) is
          copied from music-hud.html. The shorthand it makes is what the chatbot's !effect
-         (EffectManager) reads. Every viewer-facing word is approved by the owner. -->
+         (EffectManager) reads. Every viewer-facing word is approved by the owner.
+         Song search reads /playlist/data/library.json (PublishPlaylist.py, every 15 min):
+         each song row's last field is its SongID, and "effects" holds each song's cues
+         (Music\Special Effects). -->
     <style>
         @property --shine { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
         @keyframes border-shine { to { --shine: 360deg; } }
@@ -20,27 +23,36 @@
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
-            background: #1a1a1a; color: #e0e0e0; padding: 20px 16px 40px; line-height: 1.4;
+            background: #1a1a1a; color: #e0e0e0; padding: 16px 16px 24px; line-height: 1.4;
         }
         a { color: #4a9eff; text-decoration: none; }
         a:hover { text-decoration: underline; }
-        .container { max-width: 1400px; margin: 0 auto; }
-        .crumbs { font-size: 14px; color: #888; margin-bottom: 14px; }
+        .container { max-width: 1500px; margin: 0 auto; }
+        .crumbs { font-size: 14px; color: #888; margin-bottom: 10px; }
         .crumbs a { color: #888; }
         .crumbs a:hover { color: #fff; text-decoration: none; }
         .crumbs .sep { margin: 0 6px; }
-        h1 { color: #fff; margin-bottom: 10px; }
-        .intro { color: #aaa; margin-bottom: 20px; max-width: 900px; }
-        h2 { color: #fff; font-size: 15px; margin: 0 0 10px; letter-spacing: .04em; text-transform: uppercase; }
+        h1 { color: #fff; margin-bottom: 6px; font-size: 26px; }
+        .intro { color: #aaa; margin-bottom: 14px; max-width: 1000px; }
+        h2 { color: #fff; font-size: 14px; margin: 0 0 8px; letter-spacing: .04em; text-transform: uppercase; }
         code { font-family: Consolas, 'Courier New', monospace; font-size: 14px; color: #fff; }
 
-        .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
-        @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
-        .card { background: #2a2a2a; border-radius: 8px; padding: 14px 16px; }
-        .stack { display: grid; gap: 16px; min-width: 0; }
+        /* The stream view stays put on the left while the controls scroll on the right,
+           so every slider sits beside the preview it changes. */
+        .layout { display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 16px; align-items: start; }
+        .viewcol { position: sticky; top: 12px; display: grid; gap: 12px; min-width: 0; }
+        .controls { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto;
+                    display: grid; gap: 12px; padding-right: 4px; scrollbar-width: thin; scrollbar-color: #555 transparent; }
+        @media (max-width: 960px) {
+            .layout { grid-template-columns: 1fr; }
+            .viewcol { top: 0; z-index: 10; background: #1a1a1a; padding: 6px 0; }
+            .controls { position: static; max-height: none; overflow: visible; padding-right: 0; }
+        }
+        .card { background: #2a2a2a; border-radius: 8px; padding: 12px 14px; }
 
         /* ---- the stage: the stream's 1920x1080 frame, scaled to fit ---- */
-        #stageWrap { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: #0a1322; }
+        #stageWrap { position: relative; width: min(100%, calc((100vh - 190px) * 16 / 9)); aspect-ratio: 16 / 9;
+                     overflow: hidden; border-radius: 8px; background: #0a1322; }
         #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
         #fxFrame { position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; background: transparent;
                    pointer-events: none; z-index: 5; }
@@ -92,7 +104,7 @@
         .row > label { color: #ccc; }
         .row output { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; color: #fff; }
         .row.wide > :nth-child(2) { grid-column: 2 / 4; }
-        select, input[type=text], input[type=number] {
+        select, input[type=text], input[type=search], input[type=number] {
             background: #1a1a1a; color: #e0e0e0; border: 1px solid #444; border-radius: 6px; padding: 5px 7px;
             font: 14px -apple-system, 'Segoe UI', Arial, sans-serif; width: 100%;
         }
@@ -103,16 +115,41 @@
             font: 14px -apple-system, 'Segoe UI', Arial, sans-serif; cursor: pointer;
         }
         button:hover { background: #454545; }
+        button:disabled { opacity: .5; cursor: default; }
         button.primary { background: #c0582a; border-color: #d96a38; color: #fff; }
         button.primary:hover { background: #d96a38; }
+        button.small { padding: 2px 9px; font-size: 13px; }
         .muted { color: #999; font-size: 13px; }
-        .topbar { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+        .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
-        /* background colour pad: hue across, brightness down */
-        #pad { position: relative; width: 100%; height: 120px; border-radius: 6px; cursor: crosshair; touch-action: none;
-               background: linear-gradient(to bottom, transparent, #000), linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
-        #padDot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
-                  border: 2px solid #fff; box-shadow: 0 0 0 1px #000; pointer-events: none; }
+        /* ---- song search ---- */
+        #results { margin-top: 8px; max-height: 260px; overflow-y: auto; display: grid; gap: 4px; scrollbar-width: thin; scrollbar-color: #555 transparent; }
+        #results .head { font-size: 12px; color: #999; text-transform: uppercase; letter-spacing: .05em; margin: 2px 0; }
+        .result { display: block; width: 100%; text-align: left; padding: 6px 9px; background: #222; border-color: #3a3a3a; }
+        .result:hover { background: #333; }
+        .result .t { color: #fff; }
+        .result .g { color: #aaa; font-size: 13px; }
+        .result .id, .sel .id { color: #777; font-size: 12px; font-variant-numeric: tabular-nums; margin-left: 6px; }
+        .fxline { color: #ffb37a; font-size: 13px; margin-top: 2px; }
+        .sel { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: start; }
+        .sel .t { color: #fff; font-weight: 600; }
+        .sel .g { color: #aaa; font-size: 13px; }
+        .cues { margin-top: 8px; display: grid; gap: 5px; }
+        .cue { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; background: #222;
+               border-radius: 6px; padding: 5px 8px; font-size: 13px; border: 1px solid transparent; }
+        .cue.editing { border-color: #d96a38; }
+        .check { display: flex; gap: 7px; align-items: center; font-size: 13px; color: #ccc; margin-top: 8px; }
+
+        /* ---- background: saturation across, brightness down; hue on its own slider ---- */
+        #sv { position: relative; width: 100%; height: 130px; border-radius: 6px; cursor: crosshair; touch-action: none; }
+        #svDot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+                 border: 2px solid #fff; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; pointer-events: none; }
+        #hue { -webkit-appearance: none; appearance: none; height: 14px; border-radius: 7px; margin-top: 10px; cursor: pointer;
+               background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+        #hue::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
+               background: transparent; border: 2px solid #fff; box-shadow: 0 0 0 1px #000; }
+        #hue::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: transparent;
+               border: 2px solid #fff; box-shadow: 0 0 0 1px #000; }
         .swatch { width: 28px; height: 28px; border-radius: 6px; border: 1px solid #555; }
 
         #panel h3 { font-size: 13px; color: #aaa; text-transform: uppercase; letter-spacing: .06em; margin: 16px 0 6px; }
@@ -126,7 +163,7 @@
 
         #out { display: grid; gap: 8px; }
         #shorthand { font: 14px Consolas, 'Courier New', monospace; color: #fff; background: #1a1a1a; border: 1px solid #555;
-                     border-radius: 6px; padding: 10px; word-break: break-all; min-height: 42px; }
+                     border-radius: 6px; padding: 8px 10px; word-break: break-all; min-height: 38px; }
         .warn { color: #ffb347; }
     </style>
 </head>
@@ -135,11 +172,49 @@
     <nav class="crumbs"><a href="../../">RedGemMusic</a><span class="sep">›</span><a href="../">Commands</a><span class="sep">›</span>Stream Effects</nav>
     <h1>🎆 Stream Effects</h1>
     <p class="intro">Try an effect on a sample of the stream, tweak it until it looks right, then copy the command it makes
-        and send it in chat while the song is playing (add p# for an earlier song). The command replaces any effect the song already has.</p>
+        and send it in chat. Search for a song to set its effect at any time, or leave the song blank and send the command
+        while the song is playing. The command replaces any effect the song already has.</p>
 
     <div class="layout">
-        <div class="stack">
-            <div class="card topbar">
+        <div class="viewcol">
+            <div id="stageWrap">
+                <div id="stage">
+                    <div id="hudBar"></div>
+                    <canvas id="hudFire" width="465" height="465"></canvas>
+                    <div id="hudArt"></div>
+                    <div id="hudBorder"></div>
+                    <div class="hudtext" style="left:325px; top:862px; font-size:24px">Requested by: You</div>
+                    <div class="hudtext" id="hudTitle" style="left:325px; top:900px; font-size:40px; font-weight:700">Song Title</div>
+                    <div class="hudtext" id="hudGame" style="left:325px; top:952px; font-size:30px; font-weight:700">Game Name</div>
+                    <div class="hudtext" style="left:325px; top:1000px; font-size:30px; font-weight:700">1:23 / 3:45</div>
+                    <div class="hudtext" style="right:20px; top:960px; font-size:30px; font-weight:700">Community Rating</div>
+                    <iframe id="fxFrame" title="Effect preview" allowtransparency="true" tabindex="-1"></iframe>
+                </div>
+            </div>
+            <div class="card" id="out">
+                <div id="shorthand"></div>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+                    <button class="primary" id="copy">Copy command</button>
+                    <span class="muted" id="count"></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <div class="card">
+                <h2>Song</h2>
+                <div id="songPick">
+                    <input type="search" id="search" placeholder="Search by song or game" autocomplete="off" spellcheck="false" aria-label="Search for a song">
+                    <div id="results"><p class="muted">Loading the song list…</p></div>
+                </div>
+                <div id="songSel" hidden></div>
+            </div>
+
+            <div class="card pair">
+                <div>
+                    <h2>Effect</h2>
+                    <select id="effect"><option value="">None</option></select>
+                </div>
                 <div>
                     <h2>Song tier</h2>
                     <select id="tier">
@@ -150,47 +225,21 @@
                         <option value="tier-mithril">Mithril (top 1%)</option>
                     </select>
                 </div>
-                <div>
-                    <h2>Effect</h2>
-                    <select id="effect"><option value="">None</option></select>
-                </div>
-                <div>
-                    <h2>Background</h2>
-                    <div id="pad"><div id="padDot"></div></div>
-                    <div class="row" style="grid-template-columns: 28px 1fr; margin-top: 8px">
-                        <div class="swatch" id="swatch"></div>
-                        <input type="text" id="hex" maxlength="7" spellcheck="false" aria-label="Background colour (hex)">
-                    </div>
-                </div>
             </div>
 
-            <div id="stageWrap">
-                <div id="stage">
-                    <div id="hudBar"></div>
-                    <canvas id="hudFire" width="465" height="465"></canvas>
-                    <div id="hudArt"></div>
-                    <div id="hudBorder"></div>
-                    <div class="hudtext" style="left:325px; top:862px; font-size:24px">Requested by: You</div>
-                    <div class="hudtext" style="left:325px; top:900px; font-size:40px; font-weight:700">Song Title</div>
-                    <div class="hudtext" style="left:325px; top:952px; font-size:30px; font-weight:700">Game Name</div>
-                    <div class="hudtext" style="left:325px; top:1000px; font-size:30px; font-weight:700">1:23 / 3:45</div>
-                    <div class="hudtext" style="right:20px; top:960px; font-size:30px; font-weight:700">Community Rating</div>
-                    <iframe id="fxFrame" title="Effect preview" allowtransparency="true" tabindex="-1"></iframe>
-                </div>
+            <div class="card" id="panel">
+                <p class="muted">Pick an effect to see its options here.</p>
             </div>
 
-            <div class="card" id="out">
-                <h2>Command</h2>
-                <div id="shorthand"></div>
-                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
-                    <button class="primary" id="copy">Copy command</button>
-                    <span class="muted" id="count"></span>
+            <div class="card">
+                <h2>Background</h2>
+                <div id="sv"><div id="svDot"></div></div>
+                <input type="range" id="hue" min="0" max="360" step="1" aria-label="Hue">
+                <div class="row" style="grid-template-columns: 28px 1fr; margin-top: 8px">
+                    <div class="swatch" id="swatch"></div>
+                    <input type="text" id="hex" maxlength="7" spellcheck="false" aria-label="Background colour (hex)">
                 </div>
             </div>
-        </div>
-
-        <div class="card" id="panel">
-            <p class="muted">Pick an effect to see its options here.</p>
         </div>
     </div>
 </div>
@@ -199,47 +248,63 @@
 (() => {
     'use strict';
     const $ = id => document.getElementById(id);
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const CHAT_LIMIT = 200;      // YouTube chat message limit
     const DEFAULT_FADE = 2.5;    // the switcher's default fade
+    const MAX_RESULTS = 60;
 
     // ---------- stage scaling ----------
     const wrap = $('stageWrap'), stage = $('stage');
     const fit = () => { stage.style.transform = `scale(${wrap.clientWidth / 1920})`; };
     new ResizeObserver(fit).observe(wrap); fit();
 
-    // ---------- background colour: hue across the pad, brightness down it ----------
-    let hue = 215, bright = 0.2;
+    // ---------- background colour: hue slider, saturation x brightness square ----------
+    let hue = 215, sat = 0.7, val = 0.13;
     const hsvHex = (h, s, v) => {
         const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
         return '#' + [f(5), f(3), f(1)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
     };
-    function setBg(hex, fromPad) {
+    function hexHsv(hex) {
+        const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+        let h = 0;
+        if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+        return { h: (h * 60 + 360) % 360, s: mx ? d / mx : 0, v: mx };
+    }
+    function paintBg(fromHex) {
+        const hex = hsvHex(hue, sat, val);
         wrap.style.background = hex; $('swatch').style.background = hex;
-        if (document.activeElement !== $('hex')) $('hex').value = hex;
-        if (!fromPad) {   // move the dot to roughly where this colour sits
-            const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
-            const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
-            let h = 0;
-            if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-            hue = (h * 60 + 360) % 360; bright = mx;
-        }
-        $('padDot').style.left = (hue / 360 * 100) + '%';
-        $('padDot').style.top = ((1 - bright) * 100) + '%';
+        if (!fromHex) $('hex').value = hex;
+        $('sv').style.background = `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, ${hsvHex(hue, 1, 1)})`;
+        $('svDot').style.left = (sat * 100) + '%';
+        $('svDot').style.top = ((1 - val) * 100) + '%';
+        $('hue').value = hue;
     }
-    function padAt(e) {
-        const r = $('pad').getBoundingClientRect();
-        hue = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 360;
-        bright = 1 - Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
-        setBg(hsvHex(hue, 1, bright), true);
+    let svDrag = false;
+    function svAt(e) {
+        const r = $('sv').getBoundingClientRect();
+        sat = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+        val = 1 - Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+        paintBg(false);
     }
-    $('pad').addEventListener('pointerdown', e => { $('pad').setPointerCapture(e.pointerId); padAt(e); });
-    $('pad').addEventListener('pointermove', e => { if (e.buttons) padAt(e); });
+    $('sv').addEventListener('pointerdown', e => { svDrag = true; $('sv').setPointerCapture(e.pointerId); svAt(e); });
+    $('sv').addEventListener('pointermove', e => { if (svDrag) svAt(e); });
+    $('sv').addEventListener('pointerup', () => { svDrag = false; });
+    $('sv').addEventListener('pointercancel', () => { svDrag = false; });
+    $('hue').addEventListener('input', () => { hue = +$('hue').value; paintBg(false); });
     $('hex').addEventListener('input', () => {
         let v = $('hex').value.trim().replace(/^#?/, '#');
         if (/^#[0-9a-f]{3}$/i.test(v)) v = '#' + v.slice(1).split('').map(c => c + c).join('');
-        if (/^#[0-9a-f]{6}$/i.test(v)) setBg(v.toLowerCase(), false);
+        if (/^#[0-9a-f]{6}$/i.test(v)) {
+            const c = hexHsv(v.toLowerCase());
+            if (c.v && c.s) hue = c.h;          // greys and black keep the hue you had
+            if (c.v) sat = c.s;
+            val = c.v;
+            paintBg(true);
+        }
     });
-    setBg('#0a1322', false);
+    ({ h: hue, s: sat, v: val } = hexHsv('#0a1322'));
+    paintBg(false);
 
     // ---------- song tier (and the mithril fire, as on the HUD) ----------
     $('tier').addEventListener('change', () => {
@@ -247,11 +312,13 @@
         fire.setActive($('tier').value === 'tier-mithril');
     });
 
-    // ---------- effect + its options ----------
+    // ---------- effects list ----------
     let effects = {}, current = null;     // current: { key, fx, def, win }
     const timing = { start: '', end: '', fadeIn: DEFAULT_FADE, fadeOut: DEFAULT_FADE };
+    let pendingCue = null;                // a song's saved cue, applied once its effect page loads
+    const fxName = key => (effects[key] && effects[key].name) || key;
 
-    fetch('fx/effects.json', { cache: 'no-store' }).then(r => r.json()).then(j => {
+    const effectsReady = fetch('fx/effects.json', { cache: 'no-store' }).then(r => r.json()).then(j => {
         effects = j.effects || {};
         for (const [key, e] of Object.entries(effects)) {
             const o = document.createElement('option');
@@ -260,35 +327,56 @@
         }
     });
 
-    $('effect').addEventListener('change', () => {
-        const key = $('effect').value;
+    function loadEffect(key) {
         current = null;
         if (!key) { $('fxFrame').removeAttribute('src'); renderPanel(); update(); return; }
         $('fxFrame').onload = () => {
             const win = $('fxFrame').contentWindow;
             if (!win.overlay) return;
             current = { key, fx: effects[key], def: win.overlay.def, win };
+            if (pendingCue && pendingCue.effect === key) applyCue(pendingCue);
+            pendingCue = null;
             renderPanel(); update();
         };
         $('fxFrame').src = 'fx/' + effects[key].file;
+    }
+    $('effect').addEventListener('change', () => {
+        pendingCue = null;
+        Object.assign(timing, { start: '', end: '', fadeIn: DEFAULT_FADE, fadeOut: DEFAULT_FADE });
+        if (editing >= 0) { editing = -1; renderSong(); }
+        loadEffect($('effect').value);
     });
 
     const typeOf = f => f.type || 'range';
     const cfg = () => current.win.overlay.cfg;
+
+    // A saved cue (song-effects-v1) into the live effect + timing.
+    function applyCue(cue) {
+        const o = current.win.overlay, fields = current.def.fields;
+        for (const [k, v] of Object.entries(cue.settings || {})) {
+            if (k === 'colors') {
+                o.set('colors', String(v).split(',').map(p => { const [c, w] = p.split(':'); return { c: '#' + c, w: parseFloat(w || 1) }; }));
+            } else {
+                const f = fields.find(x => x.k === k);
+                if (f) o.set(k, typeOf(f) === 'choice' ? String(v) : v);
+            }
+        }
+        timing.start = cue.start || ''; timing.end = cue.end || '';
+        timing.fadeIn = cue.fadeIn ?? cue.fade ?? DEFAULT_FADE;
+        timing.fadeOut = cue.fadeOut ?? cue.fade ?? DEFAULT_FADE;
+    }
 
     function renderPanel() {
         const panel = $('panel');
         panel.innerHTML = '';
         if (!current) { panel.innerHTML = '<p class="muted">Pick an effect to see its options here.</p>'; return; }
         const { def } = current;
-        const h = document.createElement('h3'); h.textContent = (current.fx.name || current.key) + ' options';
-        panel.append(h);
+        panel.append(el('h3', '', fxName(current.key) + ' options'));
 
         for (const f of def.fields) {
-            const row = document.createElement('div');
-            row.className = 'row';
+            const row = el('div', 'row');
             const t = typeOf(f), id = 'opt_' + f.k;
-            const label = document.createElement('label'); label.htmlFor = id; label.textContent = f.label;
+            const label = el('label', '', f.label); label.htmlFor = id;
             row.append(label);
             let input;
             if (t === 'toggle') {
@@ -317,29 +405,25 @@
 
         if (def.palettes) renderColors(panel);
 
-        const ht = document.createElement('h3'); ht.textContent = 'When it plays';
-        panel.append(ht);
+        panel.append(el('h3', '', 'When it plays'));
         const timeRow = (label, key, ph) => {
-            const row = document.createElement('div'); row.className = 'row wide';
-            const l = document.createElement('label'); l.textContent = label;
+            const row = el('div', 'row wide');
             const i = document.createElement('input'); i.type = 'text'; i.placeholder = ph; i.value = timing[key];
             i.addEventListener('input', () => { timing[key] = i.value.trim(); update(); });
-            row.append(l, i); panel.append(row);
+            row.append(el('label', '', label), i); panel.append(row);
         };
         timeRow('Start', 'start', 'm:ss (blank = song start)');
         timeRow('End', 'end', 'm:ss (blank = song end)');
         const fadeRow = (label, key) => {
-            const row = document.createElement('div'); row.className = 'row';
-            const l = document.createElement('label'); l.textContent = label;
+            const row = el('div', 'row');
             const i = document.createElement('input'); i.type = 'range'; i.min = 0; i.max = 10; i.step = 0.5; i.value = timing[key];
-            const o = document.createElement('output'); o.textContent = timing[key] + 's';
+            const o = el('output', '', timing[key] + 's');
             i.addEventListener('input', () => { timing[key] = parseFloat(i.value); o.textContent = timing[key] + 's'; update(); });
-            row.append(l, i, o); panel.append(row);
+            row.append(el('label', '', label), i, o); panel.append(row);
         };
         fadeRow('Fade in', 'fadeIn');
         fadeRow('Fade out', 'fadeOut');
-        const reset = document.createElement('button');
-        reset.textContent = 'Reset options'; reset.style.marginTop = '12px';
+        const reset = el('button', '', 'Reset options'); reset.style.marginTop = '12px';
         reset.addEventListener('click', () => {
             for (const f of def.fields) current.win.overlay.set(f.k, def.defaults[f.k]);
             if (def.palettes) current.win.overlay.set('colors', def.defaults.colors);
@@ -351,33 +435,40 @@
 
     function renderColors(panel) {
         const { def } = current;
-        const h = document.createElement('h3'); h.textContent = 'Colours';
-        panel.append(h);
+        panel.append(el('h3', '', 'Colours'));
         const preset = document.createElement('select');
         preset.innerHTML = '<option value="">Load a palette…</option>' +
             Object.keys(def.palettes).map(n => `<option>${n}</option>`).join('');
         panel.append(preset);
-        const barEl = document.createElement('div'); barEl.className = 'bar';
-        const list = document.createElement('div');
-        const add = document.createElement('button'); add.textContent = '+ Colour';
+        const barEl = el('div', 'bar');
+        const list = el('div');
+        const add = el('button', '', '+ Colour');
         panel.append(barEl, list, add);
 
         const colors = () => cfg().colors.map(x => ({ ...x }));
-        const push = cs => { current.win.overlay.set('colors', cs); draw(); update(); };
-        function draw() {
+        // Rebuilding the rows would destroy the colour input while its picker is open
+        // (a drag in the picker then stops after the first point), so live edits only
+        // repaint the bar and the percentages; rows are rebuilt for add/remove/palette.
+        function paint() {
             const cs = cfg().colors, total = cs.reduce((s, x) => s + x.w, 0) || 1;
             barEl.innerHTML = cs.map(x => `<span style="background:${x.c};width:${x.w / total * 100}%"></span>`).join('');
+            list.querySelectorAll('.pct').forEach((p, i) => { if (cs[i]) p.textContent = Math.round(cs[i].w / total * 100) + '%'; });
+        }
+        const live = cs => { current.win.overlay.set('colors', cs); paint(); update(); };
+        const push = cs => { current.win.overlay.set('colors', cs); draw(); update(); };
+        function draw() {
             list.innerHTML = '';
-            cs.forEach((x, i) => {
-                const row = document.createElement('div'); row.className = 'crow';
+            cfg().colors.forEach((x, i) => {
+                const row = el('div', 'crow');
                 row.innerHTML = `<input type="color" value="${x.c}" aria-label="Colour"><input type="range" min="0" max="10" step="0.5" value="${x.w}" aria-label="Amount">` +
-                    `<span class="pct">${Math.round(x.w / total * 100)}%</span><button title="Remove" aria-label="Remove">✕</button>`;
+                    `<span class="pct"></span><button title="Remove" aria-label="Remove">✕</button>`;
                 const [pick, weight] = row.querySelectorAll('input');
-                pick.addEventListener('input', () => { const c = colors(); c[i].c = pick.value; push(c); });
-                weight.addEventListener('change', () => { const c = colors(); c[i].w = parseFloat(weight.value); push(c); });
+                pick.addEventListener('input', () => { const c = colors(); c[i].c = pick.value; live(c); });
+                weight.addEventListener('input', () => { const c = colors(); c[i].w = parseFloat(weight.value); live(c); });
                 row.querySelector('button').addEventListener('click', () => { const c = colors(); if (c.length > 1) { c.splice(i, 1); push(c); } });
                 list.append(row);
             });
+            paint();
         }
         preset.addEventListener('change', () => {
             const p = def.palettes[preset.value];
@@ -388,18 +479,116 @@
         draw();
     }
 
+    // ---------- song search ----------
+    let songs = [], songFx = {}, song = null, editing = -1, keepOthers = true;
+    const cuesOf = s => (s && songFx[s.id]) || [];
+
+    function describeCue(c) {
+        const name = fxName(c.effect), start = c.start, end = c.end;
+        return start && end ? `${name} ${start}–${end}` : start ? `${name} from ${start}` : end ? `${name} until ${end}` : `${name} (whole song)`;
+    }
+
+    fetch('/playlist/data/library.json', { cache: 'no-store' }).then(r => r.json()).then(d => {
+        songs = (d.songs || []).filter(s => s[11] != null).map(s => ({
+            id: s[11], game: s[0], title: s[1],
+            key: [s[0], s[1], s[9] || '', s[10] || ''].join('\n').toLowerCase(),
+        }));
+        songFx = d.effects || {};
+        renderResults();
+    }).catch(() => { $('results').innerHTML = '<p class="muted">The song list couldn\'t be loaded.</p>'; });
+
+    function resultButton(s) {
+        const b = el('button', 'result');
+        const top = el('div'); top.append(el('span', 't', s.title), el('span', 'id', '#' + s.id));
+        b.append(top, el('div', 'g', s.game));
+        const cues = cuesOf(s);
+        if (cues.length) b.append(el('div', 'fxline', '✨ ' + cues.map(describeCue).join(', ')));
+        b.addEventListener('click', () => selectSong(s));
+        return b;
+    }
+    function renderResults() {
+        const box = $('results'), q = $('search').value.trim().toLowerCase();
+        box.innerHTML = '';
+        let list, head;
+        if (!q) {
+            list = songs.filter(s => cuesOf(s).length);
+            head = list.length ? `Songs with effects (${list.length})` : '';
+            if (!list.length) { box.append(el('p', 'muted', 'No song has an effect yet. Search for one above.')); return; }
+        } else {
+            const words = q.split(/\s+/);
+            list = songs.filter(s => String(s.id) === q || words.every(w => s.key.includes(w)));
+            list.sort((a, b) => (String(b.id) === q) - (String(a.id) === q) || (cuesOf(b).length > 0) - (cuesOf(a).length > 0));
+            if (!list.length) { box.append(el('p', 'muted', 'No songs match.')); return; }
+        }
+        if (head) box.append(el('div', 'head', head));
+        for (const s of list.slice(0, MAX_RESULTS)) box.append(resultButton(s));
+        if (list.length > MAX_RESULTS) box.append(el('p', 'muted', `${list.length - MAX_RESULTS} more: keep typing to narrow it down.`));
+    }
+    $('search').addEventListener('input', renderResults);
+
+    function selectSong(s) {
+        song = s; editing = -1; keepOthers = true;
+        $('hudTitle').textContent = s.title; $('hudGame').textContent = s.game;
+        renderSong(); update();
+    }
+    function clearSong() {
+        song = null; editing = -1;
+        $('hudTitle').textContent = 'Song Title'; $('hudGame').textContent = 'Game Name';
+        renderSong(); update(); $('search').focus();
+    }
+    function renderSong() {
+        const sel = $('songSel');
+        $('songPick').hidden = !!song; sel.hidden = !song;
+        sel.innerHTML = '';
+        if (!song) return;
+        const info = el('div', 'sel');
+        const name = el('div'); name.append(el('span', 't', song.title), el('span', 'id', '#' + song.id));
+        const change = el('button', 'small', 'Change'); change.addEventListener('click', clearSong);
+        info.append(name, change, el('div', 'g', song.game));
+        sel.append(info);
+        const cues = cuesOf(song);
+        if (!cues.length) { sel.append(el('p', 'muted', 'No effect yet.')); return; }
+        const box = el('div', 'cues');
+        cues.forEach((c, i) => {
+            const row = el('div', 'cue' + (i === editing ? ' editing' : ''));
+            row.append(el('span', '', describeCue(c) + (effects[c.effect] ? '' : ': no longer exists, so a new command drops it')));
+            const b = el('button', 'small', i === editing ? 'Editing' : 'Edit');
+            b.disabled = !effects[c.effect] || i === editing;
+            if (!effects[c.effect]) b.title = 'This effect no longer exists';
+            b.addEventListener('click', () => editCue(i));
+            row.append(b); box.append(row);
+        });
+        sel.append(box);
+        const others = cues.length - (editing >= 0 ? 1 : 0);
+        if (others > 0) {
+            const lab = el('label', 'check');
+            const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = keepOthers;
+            cb.addEventListener('change', () => { keepOthers = cb.checked; update(); });
+            lab.append(cb, document.createTextNode(editing >= 0 ? 'Keep its other effects' : 'Keep its current effects'));
+            sel.append(lab);
+        }
+        const clr = el('button', 'small', 'Copy the command to clear its effects'); clr.style.marginTop = '8px';
+        clr.addEventListener('click', () => copyText(`!effect clear ${song.id}`, clr));
+        sel.append(clr);
+    }
+    function editCue(i) {
+        const cue = cuesOf(song)[i];
+        if (!cue || !effects[cue.effect]) return;
+        editing = i; renderSong();
+        pendingCue = cue;
+        $('effect').value = cue.effect;
+        loadEffect(cue.effect);
+    }
+
     // ---------- the shorthand: only what differs from the effect's defaults ----------
     const num = v => String(+(+v).toFixed(2));
     const sameColors = (a, b) => a.length === b.length && a.every((x, i) => x.c === b[i].c && x.w === b[i].w);
-    function shorthand() {
-        if (!current) return '';
+    const timesHead = (key, start, end) => key + (start || end ? '@' + (start || '0') + '-' + (end || '') : '');
+    const fadeText = (i, o) => 'fade=' + (i === o ? num(i) : num(i) + '/' + num(o));
+    function cueText() {     // the effect being edited
         const { def, key } = current, c = cfg();
-        let head = key;
-        if (timing.start || timing.end) head += '@' + (timing.start || '0') + '-' + timing.end;
-        const parts = ['!effect', head];
-        if (timing.fadeIn !== DEFAULT_FADE || timing.fadeOut !== DEFAULT_FADE) {
-            parts.push('fade=' + (timing.fadeIn === timing.fadeOut ? num(timing.fadeIn) : num(timing.fadeIn) + '/' + num(timing.fadeOut)));
-        }
+        const parts = [timesHead(key, timing.start, timing.end)];
+        if (timing.fadeIn !== DEFAULT_FADE || timing.fadeOut !== DEFAULT_FADE) parts.push(fadeText(timing.fadeIn, timing.fadeOut));
         for (const f of def.fields) {
             const v = c[f.k], d = def.defaults[f.k], t = typeOf(f);
             if (t === 'toggle') { if (!!v !== !!d) parts.push(`${f.k}=${v ? 'on' : 'off'}`); }
@@ -411,10 +600,25 @@
         }
         return parts.join(' ');
     }
+    function savedCueText(cue) {   // one of the song's saved cues, as the bot would read it back
+        const parts = [timesHead(cue.effect, cue.start, cue.end)];
+        if (cue.fade != null) parts.push('fade=' + num(cue.fade));
+        else if (cue.fadeIn != null || cue.fadeOut != null) parts.push(fadeText(cue.fadeIn ?? DEFAULT_FADE, cue.fadeOut ?? DEFAULT_FADE));
+        for (const [k, v] of Object.entries(cue.settings || {})) parts.push(`${k}=${v === true ? 'on' : v === false ? 'off' : v}`);
+        return parts.join(' ');
+    }
+    function shorthand() {
+        if (!current) return '';
+        const cues = [cueText()];
+        if (song && keepOthers) {
+            cuesOf(song).forEach((c, i) => { if (i !== editing && effects[c.effect]) cues.push(savedCueText(c)); });
+        }
+        return ['!effect', song ? song.id : null, cues.join('; ')].filter(x => x != null).join(' ');
+    }
     const TIME_RE = /^(\d+:)?\d{1,2}(\.\d+)?$|^\d+(\.\d+)?$/;
     function update() {
         const s = shorthand();
-        $('shorthand').textContent = s || 'Pick an effect.';
+        $('shorthand').textContent = s || (song ? `Pick an effect for ${song.title}.` : 'Pick an effect.');
         $('copy').disabled = !s;
         const bad = [timing.start, timing.end].filter(t => t && !TIME_RE.test(t));
         $('count').className = 'muted' + (s.length > CHAT_LIMIT || bad.length ? ' warn' : '');
@@ -422,12 +626,14 @@
             : s.length > CHAT_LIMIT ? `${s.length} / ${CHAT_LIMIT} characters: too long for chat. Use fewer colours or options.`
             : `${s.length} / ${CHAT_LIMIT} characters`;
     }
-    $('copy').addEventListener('click', async () => {
-        const s = shorthand();
-        try { await navigator.clipboard.writeText(s); $('copy').textContent = 'Copied!'; }
-        catch { $('copy').textContent = 'Select and copy above'; }
-        setTimeout(() => { $('copy').textContent = 'Copy command'; }, 1500);
-    });
+    async function copyText(text, btn) {
+        const was = btn.textContent;
+        try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied!'; }
+        catch { btn.textContent = 'Couldn\'t copy: ' + text; }
+        setTimeout(() => { btn.textContent = was; }, 1500);
+    }
+    $('copy').addEventListener('click', () => copyText(shorthand(), $('copy')));
+    effectsReady.then(() => { renderResults(); update(); });
     update();
 
     // ---------- mithril fire (same shader and settings as music-hud.html) ----------
