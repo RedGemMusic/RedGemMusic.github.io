@@ -573,6 +573,12 @@
         song = s; editing = -1; keepOthers = true;
         $('hudTitle').textContent = s.title; $('hudGame').textContent = s.game;
         renderSong(); update();
+        // A song that already has an effect: load it, as if Edit were pressed on its first one.
+        effectsReady.then(() => {
+            if (song !== s) return;
+            const i = cuesOf(s).findIndex(c => effects[c.effect]);
+            if (i >= 0) editCue(i);
+        });
     }
     function clearSong() {
         song = null; editing = -1;
