@@ -56,7 +56,7 @@
         #stageWrap { position: relative; width: min(100%, calc((100vh - 190px) * 16 / 9)); aspect-ratio: 16 / 9;
                      overflow: hidden; border-radius: 8px; background: #0a1322; }
         #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
-        #fxFrame { position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; background: transparent;
+        .fxFrame { position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; background: transparent;
                    pointer-events: none; z-index: 5; }
 
         /* HUD sample, laid out like music-hud.html */
@@ -144,10 +144,16 @@
                    border-top: 1px solid #383838; padding-top: 8px; }
         #songSel .t { color: #fff; font-weight: 600; }
         #songSel .g { color: #aaa; font-size: 13px; }
-        .cue { display: inline-flex; gap: 6px; align-items: center; background: #222; border-radius: 6px;
-               padding: 3px 4px 3px 8px; font-size: 13px; border: 1px solid #3a3a3a; }
-        .cue.editing { border-color: #d96a38; }
-        .check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: #ccc; }
+        .gone { color: #ffb347; font-size: 13px; }
+
+        /* ---- effect layers: one tab per effect; the selected one is edited below ---- */
+        .layerbar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+        .layer { display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px 3px 10px; font-size: 13px;
+                 background: #1f1f1f; border-color: #444; color: #ccc; }
+        .layer.on { border-color: #d96a38; background: #3a2a22; color: #fff; }
+        .layer .x { padding: 0 6px; margin-left: 2px; border: 0; background: transparent; font-size: 12px; line-height: 18px; }
+        .layer .x:hover { background: #5a3a2c; }
+        #addLayer { padding: 3px 10px; font-size: 13px; }
 
         /* ---- background: saturation across, brightness down; hue on its own slider ---- */
         #sv { position: relative; width: 100%; height: 130px; border-radius: 6px; cursor: crosshair; touch-action: none; }
@@ -209,7 +215,6 @@
                     <div class="hudtext" id="hudGame" style="left:325px; top:952px; font-size:30px; font-weight:700">Game Name</div>
                     <div class="hudtext" style="left:325px; top:1000px; font-size:30px; font-weight:700">1:23 / 3:45</div>
                     <div class="hudtext" style="right:20px; top:960px; font-size:30px; font-weight:700">Community Rating</div>
-                    <iframe id="fxFrame" title="Effect preview" allowtransparency="true" tabindex="-1"></iframe>
                 </div>
             </div>
             <div class="card" id="out">
@@ -223,7 +228,8 @@
         </div>
 
         <div class="controls">
-            <div class="card pair">
+            <div class="card">
+              <div class="pair">
                 <div>
                     <h2>Effect</h2>
                     <select id="effect"><option value="">None</option></select>
@@ -238,6 +244,8 @@
                         <option value="tier-mithril">Mithril (top 1%)</option>
                     </select>
                 </div>
+              </div>
+              <div class="layerbar" id="layerBar"></div>
             </div>
 
             <div class="card" id="panel">
@@ -326,10 +334,13 @@
     });
 
     // ---------- effects list ----------
-    let effects = {}, current = null;     // current: { key, fx, def, win }
-    const timing = { start: '', end: '', fadeIn: DEFAULT_FADE, fadeOut: DEFAULT_FADE };
-    let pendingCue = null;                // a song's saved cue, applied once its effect page loads
+    // The page edits a stack of effect layers, each its own preview frame on the stage. They become one
+    // cue each in the command (joined with ";"), which the switcher plays together. One layer is selected;
+    // the options panel shows it, and `current` / `timing` point at it.
+    let effects = {};
+    const MAX_LAYERS = 4;
     const fxName = key => (effects[key] && effects[key].name) || key;
+    let layers = [], sel = 0, current = null, timing = null;   // current: the selected layer once its page has loaded
 
     const effectsReady = fetch('fx/effects.json', { cache: 'no-store' }).then(r => r.json()).then(j => {
         effects = j.effects || {};
@@ -340,32 +351,94 @@
         }
     });
 
-    function loadEffect(key) {
-        current = null;
-        if (!key) { $('fxFrame').removeAttribute('src'); renderPanel(); update(); return; }
-        $('fxFrame').onload = () => {
-            const win = $('fxFrame').contentWindow;
-            if (!win.overlay) return;
-            current = { key, fx: effects[key], def: win.overlay.def, win };
-            if (pendingCue && pendingCue.effect === key) applyCue(pendingCue);
-            pendingCue = null;
-            renderPanel(); update();
-        };
-        $('fxFrame').src = 'fx/' + effects[key].file;
+    function newLayer() {
+        const frame = document.createElement('iframe');
+        frame.className = 'fxFrame'; frame.title = 'Effect preview';
+        frame.setAttribute('allowtransparency', 'true'); frame.tabIndex = -1;
+        stage.append(frame);                       // later layers draw on top
+        return { key: '', def: null, win: null, frame, pending: null,
+                 timing: { start: '', end: '', fadeIn: DEFAULT_FADE, fadeOut: DEFAULT_FADE } };
     }
-    $('effect').addEventListener('change', () => {
-        pendingCue = null;
-        Object.assign(timing, { start: '', end: '', fadeIn: DEFAULT_FADE, fadeOut: DEFAULT_FADE });
-        if (editing >= 0) { editing = -1; renderSong(); }
-        loadEffect($('effect').value);
-    });
+    const ready = L => !!(L.key && L.win);
+    function syncCurrent() {
+        const L = layers[sel];
+        current = ready(L) ? L : null;
+        timing = L.timing;
+    }
+    function refresh() { syncCurrent(); renderPanel(); renderLayers(); update(); }
+
+    // Load an effect into a layer, from its defaults (not what this browser last saved for it), then a saved cue if given.
+    function loadEffect(L, key, cue) {
+        L.key = key; L.win = null; L.def = null; L.pending = cue || null;
+        Object.assign(L.timing, { start: '', end: '', fadeIn: DEFAULT_FADE, fadeOut: DEFAULT_FADE });
+        if (!key) { L.frame.onload = null; L.frame.removeAttribute('src'); refresh(); return; }
+        L.frame.onload = () => {
+            const win = L.frame.contentWindow;
+            if (!win.overlay || L.key !== key) return;
+            L.win = win; L.def = win.overlay.def;
+            for (const f of L.def.fields) win.overlay.set(f.k, L.def.defaults[f.k]);
+            if (L.def.palettes) win.overlay.set('colors', L.def.defaults.colors);
+            if (L.pending && L.pending.effect === key) applyCue(L, L.pending);
+            L.pending = null;
+            if (layers.includes(L)) refresh();
+        };
+        L.frame.src = 'fx/' + effects[key].file;
+        refresh();
+    }
+    function selectLayer(i) {
+        sel = Math.max(0, Math.min(i, layers.length - 1));
+        $('effect').value = layers[sel].key;
+        refresh();
+    }
+    function addLayer() {
+        if (layers.length >= MAX_LAYERS || !layers.every(L => L.key)) return;
+        layers.push(newLayer());
+        selectLayer(layers.length - 1);
+    }
+    function removeLayer(i) {
+        if (layers.length <= 1) return;
+        layers[i].frame.remove();
+        layers.splice(i, 1);
+        selectLayer(Math.min(sel, layers.length - 1));
+    }
+    // Replace the whole stack (a song's saved cues).
+    function setLayers(cues) {
+        for (const L of layers) L.frame.remove();
+        layers = cues.slice(0, MAX_LAYERS).map(() => newLayer());
+        if (!layers.length) layers = [newLayer()];
+        layers.forEach((L, i) => { if (cues[i]) loadEffect(L, cues[i].effect, cues[i]); });
+        selectLayer(0);
+    }
+    function renderLayers() {
+        const bar = $('layerBar');
+        bar.innerHTML = '';
+        layers.forEach((L, i) => {
+            const b = el('button', 'layer' + (i === sel ? ' on' : ''));
+            b.append(el('span', '', L.key ? fxName(L.key) : 'New effect'));
+            b.title = i === sel ? 'Its options are below' : 'Edit this effect';
+            b.addEventListener('click', () => selectLayer(i));
+            if (i === sel && layers.length > 1) {
+                const x = el('span', 'x', '✕'); x.title = 'Remove this effect'; x.setAttribute('role', 'button');
+                x.addEventListener('click', e => { e.stopPropagation(); removeLayer(i); });
+                b.append(x);
+            }
+            bar.append(b);
+        });
+        const add = el('button', '', '+ Add effect'); add.id = 'addLayer';
+        add.disabled = layers.length >= MAX_LAYERS || !layers.every(L => L.key);
+        add.title = layers.length >= MAX_LAYERS ? `Up to ${MAX_LAYERS} effects at once`
+            : add.disabled ? 'Pick an effect first' : 'Layer another effect on top';
+        add.addEventListener('click', addLayer);
+        bar.append(add);
+    }
+    $('effect').addEventListener('change', () => loadEffect(layers[sel], $('effect').value));
 
     const typeOf = f => f.type || 'range';
     const cfg = () => current.win.overlay.cfg;
 
-    // A saved cue (song-effects-v1) into the live effect + timing.
-    function applyCue(cue) {
-        const o = current.win.overlay, fields = current.def.fields;
+    // A saved cue (song-effects-v1) into a layer's effect + timing.
+    function applyCue(L, cue) {
+        const o = L.win.overlay, fields = L.def.fields, timing = L.timing;
         for (const [k, v] of Object.entries(cue.settings || {})) {
             if (k === 'colors') {
                 o.set('colors', String(v).split(',').map(p => { const [c, w] = p.split(':'); return { c: '#' + c, w: parseFloat(w || 1) }; }));
@@ -382,7 +455,10 @@
     function renderPanel() {
         const panel = $('panel');
         panel.innerHTML = '';
-        if (!current) { panel.innerHTML = '<p class="muted">Pick an effect to see its options here.</p>'; return; }
+        if (!current) {
+            panel.innerHTML = layers[sel] && layers[sel].key ? '<p class="muted">Loading…</p>' : '<p class="muted">Pick an effect to see its options here.</p>';
+            return;
+        }
         const { def } = current;
         panel.append(el('h3', '', fxName(current.key) + ' options'));
 
@@ -493,7 +569,7 @@
     }
 
     // ---------- song search ----------
-    let songs = [], songFx = {}, song = null, editing = -1, keepOthers = true;
+    let songs = [], songFx = {}, song = null;
     const cuesOf = s => (s && songFx[s.id]) || [];
 
     function describeCue(c) {
@@ -570,22 +646,22 @@
     document.addEventListener('pointerdown', e => { if (!e.target.closest('.searchwrap')) closeResults(); });
 
     function selectSong(s) {
-        song = s; editing = -1; keepOthers = true;
+        song = s;
         $('hudTitle').textContent = s.title; $('hudGame').textContent = s.game;
         renderSong(); update();
-        // A song that already has an effect: load it, as if Edit were pressed on its first one.
+        // A song that already has effects: load them all, one layer each. One with none keeps what you've built.
         effectsReady.then(() => {
             if (song !== s) return;
-            const i = cuesOf(s).findIndex(c => effects[c.effect]);
-            if (i >= 0) editCue(i);
+            const cues = cuesOf(s).filter(c => effects[c.effect]);
+            if (cues.length) setLayers(cues);
         });
     }
     function clearSong() {
-        song = null; editing = -1;
+        song = null;
         $('hudTitle').textContent = 'Song Title'; $('hudGame').textContent = 'Game Name';
         renderSong(); update();
     }
-    function renderSong() {     // one line: the song, its effects, and what the command does with them
+    function renderSong() {     // one line: the song, what it has now, and the clear command
         const sel = $('songSel');
         sel.hidden = !song;
         sel.innerHTML = '';
@@ -596,32 +672,12 @@
         sel.append(name, el('span', 'g', song.game), change);
         const cues = cuesOf(song);
         if (!cues.length) { sel.append(el('span', 'muted', 'No effect yet.')); return; }
-        cues.forEach((c, i) => {
-            const chip = el('span', 'cue' + (i === editing ? ' editing' : ''));
-            chip.append(el('span', '', describeCue(c) + (effects[c.effect] ? '' : ' (no longer exists, so a new command drops it)')));
-            const b = el('button', 'small', i === editing ? 'Editing' : 'Edit');
-            b.disabled = !effects[c.effect] || i === editing;
-            b.addEventListener('click', () => editCue(i));
-            chip.append(b); sel.append(chip);
-        });
-        if (cues.length - (editing >= 0 ? 1 : 0) > 0) {
-            const lab = el('label', 'check');
-            const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = keepOthers;
-            cb.addEventListener('change', () => { keepOthers = cb.checked; update(); });
-            lab.append(cb, document.createTextNode(editing >= 0 ? 'Keep its other effects' : 'Keep its current effects'));
-            sel.append(lab);
-        }
+        sel.append(el('span', 'muted', 'Now: ' + cues.map(describeCue).join(', ')));
+        const gone = cues.filter(c => !effects[c.effect]);
+        if (gone.length) sel.append(el('span', 'gone', `${gone.map(c => fxName(c.effect)).join(', ')} no longer exists, so a new command drops it.`));
         const clr = el('button', 'small', 'Copy the command to clear its effects');
         clr.addEventListener('click', () => copyText(`!effect clear ${song.id}`, clr));
         sel.append(clr);
-    }
-    function editCue(i) {
-        const cue = cuesOf(song)[i];
-        if (!cue || !effects[cue.effect]) return;
-        editing = i; renderSong();
-        pendingCue = cue;
-        $('effect').value = cue.effect;
-        loadEffect(cue.effect);
     }
 
     // ---------- the shorthand: only what differs from the effect's defaults ----------
@@ -629,8 +685,8 @@
     const sameColors = (a, b) => a.length === b.length && a.every((x, i) => x.c === b[i].c && x.w === b[i].w);
     const timesHead = (key, start, end) => key + (start || end ? '@' + (start || '0') + '-' + (end || '') : '');
     const fadeText = (i, o) => 'fade=' + (i === o ? num(i) : num(i) + '/' + num(o));
-    function cueText() {     // the effect being edited
-        const { def, key } = current, c = cfg();
+    function cueText(L) {
+        const { def, key, timing } = L, c = L.win.overlay.cfg;
         const parts = [timesHead(key, timing.start, timing.end)];
         if (timing.fadeIn !== DEFAULT_FADE || timing.fadeOut !== DEFAULT_FADE) parts.push(fadeText(timing.fadeIn, timing.fadeOut));
         for (const f of def.fields) {
@@ -644,24 +700,14 @@
         }
         return parts.join(' ');
     }
-    function savedCueText(cue) {   // one of the song's saved cues, as the bot would read it back
-        const parts = [timesHead(cue.effect, cue.start, cue.end)];
-        if (cue.fade != null) parts.push('fade=' + num(cue.fade));
-        else if (cue.fadeIn != null || cue.fadeOut != null) parts.push(fadeText(cue.fadeIn ?? DEFAULT_FADE, cue.fadeOut ?? DEFAULT_FADE));
-        for (const [k, v] of Object.entries(cue.settings || {})) parts.push(`${k}=${v === true ? 'on' : v === false ? 'off' : v}`);
-        return parts.join(' ');
-    }
     function shorthand() {
-        if (!current) return '';
-        const cues = [cueText()];
-        if (song && keepOthers) {
-            cuesOf(song).forEach((c, i) => { if (i !== editing && effects[c.effect]) cues.push(savedCueText(c)); });
-        }
+        const cues = layers.filter(ready).map(cueText);
+        if (!cues.length) return '';
         return ['!effect', song ? song.id : null, cues.join('; ')].filter(x => x != null).join(' ');
     }
     // The song-effects-v1 file the bot would write for this command (EffectManager.parse_shorthand).
-    function cueObject() {
-        const { def, key } = current, c = cfg(), cue = { effect: key };
+    function cueObject(L) {
+        const { def, key, timing } = L, c = L.win.overlay.cfg, cue = { effect: key };
         if (timing.start) cue.start = timing.start;
         if (timing.end) cue.end = timing.end;
         if (timing.fadeIn !== DEFAULT_FADE || timing.fadeOut !== DEFAULT_FADE) {
@@ -682,14 +728,13 @@
         return cue;
     }
     function effectFile() {
-        const cues = [cueObject()];
-        if (keepOthers) cuesOf(song).forEach((c, i) => { if (i !== editing && effects[c.effect]) cues.push(c); });
+        const cues = layers.filter(ready).map(cueObject);
         const now = new Date(), p2 = n => String(n).padStart(2, '0');
         const stamp = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())} ${p2(now.getHours())}:${p2(now.getMinutes())}:${p2(now.getSeconds())}`;
         return { format: 'song-effects-v1', songId: song.id, by: 'Stream Effects page', generated: stamp, cues };
     }
     $('export').addEventListener('click', () => {
-        if (!current || !song) return;
+        if (!song || !layers.some(ready)) return;
         const blob = new Blob([JSON.stringify(effectFile(), null, 2)], { type: 'application/json' });
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob); a.download = song.id + '.json';
@@ -704,7 +749,7 @@
         $('copy').disabled = !s;
         $('export').disabled = !s || !song;
         $('export').title = !song ? 'Pick a song first' : `Saves ${song.id}.json, the file this command makes`;
-        const bad = [timing.start, timing.end].filter(t => t && !TIME_RE.test(t));
+        const bad = layers.filter(ready).flatMap(L => [L.timing.start, L.timing.end]).filter(t => t && !TIME_RE.test(t));
         $('count').className = 'muted' + (s.length > CHAT_LIMIT || bad.length ? ' warn' : '');
         $('count').textContent = !s ? '' : bad.length ? 'Times look like 1:30 or 90.'
             : s.length > CHAT_LIMIT ? `${s.length} / ${CHAT_LIMIT} characters: too long for chat. Use fewer colours or options.`
@@ -717,6 +762,7 @@
         setTimeout(() => { btn.textContent = was; }, 1500);
     }
     $('copy').addEventListener('click', () => copyText(shorthand(), $('copy')));
+    layers = [newLayer()]; syncCurrent(); renderLayers();
     effectsReady.then(() => { if (songs.length) fillWithFx(); update(); });
     update();
 
