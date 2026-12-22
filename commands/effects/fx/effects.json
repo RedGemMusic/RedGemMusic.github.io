@@ -100,6 +100,13 @@
       "manual": false,
       "settings": ["bpm", "strength", "rest", "reach", "edges", "opacity", "colors"]
     },
+    "boos": {
+      "name": "Boos",
+      "sub": "Shy ghosts drifting and bobbing",
+      "file": "boo-float.html",
+      "manual": false,
+      "settings": ["count", "speed", "size", "vary", "spacing", "bob", "flap", "turn", "vanish", "remember", "opacity"]
+    },
     "crt": {
       "name": "CRT",
       "sub": "Old tube TV: scanlines, static and rounded corners",

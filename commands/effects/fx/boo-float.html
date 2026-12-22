@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Boos</title>
+<!--
+  Boos overlay for OBS / Streamlabs browser sources (1920x1080, transparent).
+  Needs overlay.js and overlay.css beside it. Little pixel-art ghosts drift across the
+  screen, bobbing up and down and flapping between two frames; now and then one stops,
+  turns around and floats back. Three kinds, mixed at random. The sprites are the
+  owner's 16x16 sheet (facing right as drawn), kept below as pixel rows and drawn
+  unsmoothed, so they stay crisp.
+
+  URL params (all optional; ?config shows the settings panel, C toggles it):
+    count     ghosts on screen               0 – 40
+    speed     drift speed multiplier         0 – 3     (0 = they hover in place)
+    size      sprite size multiplier         0.5 – 3   (1 = 4 screen pixels per sprite pixel at 1080p)
+    vary      size variation                 0 – 1     (0 = all the same size, 1 = half to one and a half times)
+    spacing   the closest two ghosts may get, as a share of the even gap: 0 = scattered at
+              random, 1 = evenly spread. Pushes stay within the screen, so with drift and bob
+              at 0 they settle in a few seconds and stay still.
+    bob       up-and-down float              0 – 3
+    flap      animation speed                0 – 3     (0 = still; 1 = 7 frame changes a second)
+    turn      how often they turn around     0 – 3     (0 = never)
+    vanish    how often they fade out        0 – 3     (0 = never); each one comes back after a few seconds
+    remember  1 = a faded ghost comes back where it was; 0 = it's gone, and a new one appears elsewhere
+    opacity   overall opacity                0.1 – 1
+-->
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<script src="overlay.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  // [kind][frame] = 16 rows of 16 pixels, facing left.
+  // # outline, W white, l light grey, g grey, r red/pink, . clear
+  const SHEET = [
+    [["......#####.....", "....##ggggg##...", "...#gglllllgg#..", "..#gllW##WWl###.", ".#glWWWWW#W#Wg#.", ".#glWWWWW#W#Wlg#", "..#g##W#WWWWWlg#", ".#g#WWWW##WW#lg#", ".#g#WWWW#####lg#", "..#g##W######lg#", ".#glWWWWW###Wlg#", ".#glWWWWWWWWlg#.", "..#gllWWWWWllg#.", "...#gglllllgg#..", "....##ggggg##...", "......#####....."],
+     [".....######.....", "...##gggggg##...", "..#ggllllllgg#..", ".#gllWW##WWW###.", "#glWWWWWW#W#ll#.", "#glWWWWWW#W#Wlg#", ".#gl##WWWWWWWlg#", "#gl#WWW#WWWWWlg#", "#gl#WWWW#WWW#lg#", ".#gl##WW##WW#lg#", "#glWWWW#WW##Wlg#", "#glWWWWWWWWWlg#.", ".#gllWWWWWWllg#.", "..#ggllllllgg#..", "...##gggggg##...", ".....######....."]],
+    [["......#####.....", "....##ggggg##...", "..##gggllllgg#..", "##ggll###WWllg#.", "#gllWW##WW###g#.", ".###WW###WW##lg#", "##lWWWWWWW###lg#", "##lWW#WWWWrrW#g#", "#g#WW##WWrrrr#g#", ".#l#W####rrrr#g#", "#glWWW##rrrr#lg#", "#glWWWW#####lg#.", ".#gllWWWWWWllg#.", "..#ggllllllgg#..", "...##gggggg##...", ".....######....."],
+     ["......#####.....", "....##ggggg##...", "..##gglllllgg#..", "##ggll###WWllg#.", "#glWWW##WW###g#.", ".#lWWW###WW##lg#", "#gl#WWWWWW###lg#", "#g#WW#WWWWWWW#g#", "##WWW##WWWWW##g#", ".#WW##########g#", "#g##W########lg#", "#glWWW#######lg#", ".#gllWW#rrr#Wg#.", "..#gglllrrrrgg#.", "...##ggggrrr##..", ".....###rrr#...."]],
+    [["......#####.....", "....##ggggg##...", "...#gllllllgg#..", "..#llWWWWWWllg#.", "..#lW##WWW#W#g#.", ".#gl#WW#WW#W#lg#", "#glW#WW#WW#W#lg#", "#glW#WWWWWWWWlg#", ".#lW#WWWWWWWWlg#", "#gglWWWWWrWrWrg#", "#glWWWWWrWrWrlg#", ".#glWWWWWWWllg#.", ".#gglWWWlllggg#.", "..##gllllllgg#..", "....##ggggg##...", "......#####....."],
+     ["......#####.....", "....##ggggg##...", "...#gglllllgg#..", "..#gllWWWWWllg#.", ".#glWWWWWW#W#g#.", "#gl###WWWW#W#lg#", "#gl#WW#WWW#W#lg#", ".#l#WWWWWWWWWlg#", "#glW#WWWWrWrWrg#", "#gglWWWWWrrrrrg#", "#glWWWWWWrrrrrg#", "#glWWWWWrrrrrg#.", ".#gllWWWrWrlrg#.", "..#ggllllllgg#..", "...##gggggg##...", ".....######....."]],
+  ];
+  const INK = { '#': '#000000', W: '#f8f8f8', l: '#e0e0e0', g: '#c0c0c0', r: '#f81058' };
+  const PX = 16;
+
+  // Each frame as a 16x16 canvas, as drawn (facing right) and mirrored (facing left).
+  const FRAMES = SHEET.map(kind => kind.map(rows => {
+    const make = flip => {
+      const c = document.createElement('canvas'); c.width = c.height = PX;
+      const g = c.getContext('2d');
+      rows.forEach((row, y) => [...row].forEach((ch, x) => {
+        if (!INK[ch]) return;
+        g.fillStyle = INK[ch];
+        g.fillRect(flip ? PX - 1 - x : x, y, 1, 1);
+      }));
+      return c;
+    };
+    return { right: make(false), left: make(true) };
+  }));
+
+  const FADE = 0.8;          // seconds to fade in or out
+
+  Overlay.run({
+    name: 'Boos',
+    storeKey: 'booFloat.v1',
+    accent: { main: '#d8d8e8', strong: '#6a6a8a', hover: '#7c7ca0' },
+    fields: [
+      { k: 'count',    label: 'Amount',      min: 0,   max: 40, step: 1,    fmt: v => String(v) },
+      { k: 'speed',    label: 'Drift speed', min: 0,   max: 3,  step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'size',     label: 'Size',        min: 0.5, max: 3,  step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'vary',     label: 'Size variation', min: 0, max: 1,  step: 0.05, fmt: v => v === 0 ? 'None' : '±' + Math.round(v * 50) + '%' },
+      { k: 'spacing',  label: 'Spacing',     min: 0,   max: 1,  step: 0.05, fmt: v => v === 0 ? 'Random' : v === 1 ? 'Even' : Math.round(v * 100) + '%' },
+      { k: 'bob',      label: 'Bob',         min: 0,   max: 3,  step: 0.05, fmt: v => v.toFixed(2) },
+      { k: 'flap',     label: 'Flap speed',  min: 0,   max: 3,  step: 0.05, fmt: v => v.toFixed(2) + '×' },
+      { k: 'turn',     label: 'Turning',     min: 0,   max: 3,  step: 0.05, fmt: v => v.toFixed(2) },
+      { k: 'vanish',   label: 'Vanishing',   min: 0,   max: 3,  step: 0.05, fmt: v => v === 0 ? 'Never' : v.toFixed(2) },
+      { k: 'remember', label: 'Reappear in place', type: 'toggle' },
+      { k: 'opacity',  label: 'Opacity',     min: 0.1, max: 1,  step: 0.05, fmt: v => Math.round(v * 100) + '%' },
+    ],
+    defaults: { count: 8, speed: 1, size: 1, vary: 0, spacing: 0.5, bob: 1, flap: 1, turn: 1, vanish: 0, remember: false, opacity: 1 },
+
+    create(api) {
+      const { ctx, cfg, rand } = api;
+      const boos = [];
+
+      // Sprite pixels on screen for a ghost at depth z: whole numbers keep the pixel art even.
+      const pix = z => Math.max(1, Math.round(4 * cfg.size * api.scale * z));
+      const depth = b => 1 + b.zr * 0.5 * cfg.vary;     // its size factor under the current variation
+      const seen = b => b.state !== 'gone';
+      // the distance between ghosts that "even" spacing aims for (x 0.9 in spread(), so it fits on screen)
+      const gap = () => Math.sqrt(api.W * api.H / Math.max(1, boos.filter(seen).length));
+
+      // Where a new ghost goes: with spacing up, the best of several tries (farthest from the rest).
+      // fixedX: entering from a side, so only its height is picked.
+      function pickSpot(b, fixedX) {
+        const tries = 1 + Math.round(cfg.spacing * 24);
+        let best = null, bestD = -1;
+        for (let k = 0; k < tries; k++) {
+          const x = fixedX != null ? fixedX : rand(0.04, 0.96) * api.W, y = rand(0.08, 0.92) * api.H;
+          let d = Infinity;
+          for (const o of boos) {
+            if (o === b || !seen(o)) continue;
+            const dx = fixedX != null ? Math.max(0, Math.abs(o.x - x) - api.W * 0.25) : o.x - x;   // sides: only ghosts nearby count
+            d = Math.min(d, Math.hypot(dx, o.y0 - y));
+          }
+          if (d > bestD) { bestD = d; best = [x, y]; }
+        }
+        b.x = best[0]; b.y0 = best[1];
+      }
+
+      function spawn(b, onScreen) {
+        const s = api.scale;
+        b.kind = Math.floor(Math.random() * SHEET.length);
+        b.zr = rand(-1, 1);                             // its place in the size range: nearer = bigger, a little faster
+        b.goal = Math.random() < 0.5 ? -1 : 1;          // -1 = heading left
+        b.u = b.goal;                                   // current heading, eased toward goal
+        b.face = b.goal;
+        b.state = 'in'; b.a = 0;                        // fading in
+        if (onScreen) pickSpot(b);
+        else {
+          const half = PX * pix(depth(b)) / 2, off = half + rand(0, 200) * s;
+          pickSpot(b, b.goal > 0 ? -off : api.W + off);
+          b.a = 1; b.state = 'shown';                  // coming in from the side: already solid
+        }
+        b.vy = rand(-1, 1) * 12 * s;                    // a slow rise or sink
+        b.ph = rand(0, 100); b.bf = rand(0.9, 1.5);     // bob phase and pace
+        b.anim = rand(0, 2);                            // flap clock, so they don't flap in step
+        b.turnIn = rand(4, 14);
+        b.life = rand(6, 16);                           // until it vanishes (with Vanishing on)
+        return b;
+      }
+
+      function syncCount() {
+        while (boos.length < cfg.count) boos.push(spawn({}, true));
+        boos.sort((a, b) => a.zr - b.zr);                 // far ones first, near ones on top
+      }
+      syncCount();
+      let lastW = api.W, lastH = api.H;
+
+      // Spacing: no two ghosts closer than spacing x the even gap; closer ones push apart firmly.
+      // Each ghost's push is capped per second, so a crowded newcomer eases in instead of jolting.
+      function spread(dt) {
+        if (cfg.spacing <= 0) return;
+        const d0 = gap() * 0.9 * cfg.spacing, k = 2000 * api.scale * dt;
+        for (const b of boos) b.px = b.py = 0;
+        for (let i = 0; i < boos.length; i++) {
+          const a = boos[i];
+          if (!seen(a)) continue;
+          for (let j = i + 1; j < boos.length; j++) {
+            const b = boos[j];
+            if (!seen(b)) continue;
+            let dx = b.x - a.x, dy = b.y0 - a.y0, d = Math.hypot(dx, dy);
+            if (d >= d0) continue;
+            if (d < 0.01) { dx = rand(-1, 1); dy = rand(-1, 1); d = Math.hypot(dx, dy); }
+            const push = k * (1 - d / d0), ux = dx / d * push, uy = dy / d * push;
+            a.px -= ux; a.py -= uy; b.px += ux; b.py += uy;
+          }
+        }
+        const cap = 150 * api.scale * dt;
+        for (const b of boos) {
+          const m = Math.hypot(b.px, b.py), f = m > cap ? cap / m : 1;
+          if (m < 0.02 * api.scale) continue;           // settled: no endless sub-pixel creep
+          // never pushed off screen (a ghost still coming in from a side is left alone)
+          const half = PX * pix(depth(b)) / 2, lo = half, hi = api.W - half;
+          const nx = b.x + b.px * f;
+          b.x = b.x >= lo && b.x <= hi ? Math.min(hi, Math.max(lo, nx)) : nx;
+          b.y0 = Math.min(0.92 * api.H, Math.max(0.08 * api.H, b.y0 + b.py * f));
+        }
+      }
+
+      return {
+        // a new window size: keep every ghost at the same place relative to the screen
+        resize() {
+          for (const b of boos) { b.x *= api.W / lastW; b.y0 *= api.H / lastH; }
+          lastW = api.W; lastH = api.H;
+        },
+
+        change(key) {
+          if (key === 'count' || key === 'reset') syncCount();
+        },
+
+        frame(dt, t) {
+          const s = api.scale;
+          ctx.imageSmoothingEnabled = false;
+          spread(dt);
+          for (let i = 0; i < boos.length; i++) {
+            const b = boos[i];
+            const z = depth(b), p = pix(z), size = PX * p, half = size / 2;
+
+            // vanishing: shown -> fade out -> gone a while -> fade back in, here or somewhere new
+            if (b.state === 'in') { b.a += dt / FADE; if (b.a >= 1) { b.a = 1; b.state = 'shown'; } }
+            else if (b.state === 'shown') {
+              if (cfg.vanish > 0) { b.life -= dt * cfg.vanish; if (b.life <= 0) b.state = 'out'; }
+            } else if (b.state === 'out') {
+              b.a -= dt / FADE;
+              if (b.a <= 0) { b.a = 0; b.state = 'gone'; b.wait = rand(1.5, 5); }
+            }
+            if (b.state === 'gone') {
+              b.wait -= dt;
+              if (b.wait > 0) continue;                 // invisible, and holding its spot
+              if (boos.length > cfg.count) { boos.splice(i, 1); i--; continue; }
+              if (cfg.remember) { b.state = 'in'; b.life = rand(6, 16); }   // back where it was
+              else spawn(b, true);                                          // a new ghost somewhere else
+              continue;
+            }
+
+            // now and then: ease to a stop, turn, float back
+            if (cfg.turn > 0) {
+              b.turnIn -= dt * cfg.turn;
+              if (b.turnIn <= 0) { b.goal = -b.goal; b.turnIn = rand(4, 14); }
+            }
+            b.u += Math.sign(b.goal - b.u) * Math.min(Math.abs(b.goal - b.u), dt * 1.6);
+            if (Math.abs(b.u) > 0.05) b.face = Math.sign(b.u);
+
+            b.x += b.u * 70 * cfg.speed * s * (0.7 + 0.3 * z) * dt;
+            b.y0 += b.vy * cfg.speed * dt;
+            if (b.y0 <= 0.08 * api.H || b.y0 >= 0.92 * api.H) b.vy = (b.y0 <= 0.08 * api.H ? 1 : -1) * Math.abs(b.vy);
+            const y = b.y0 + Math.sin(t * b.bf + b.ph) * 22 * cfg.bob * s;
+
+            // off the side it is heading for: a new one comes in (or it goes, if there are too many).
+            // Drift at 0: nothing can float in, so one off screen is replaced by one fading in on screen.
+            const still = cfg.speed < 0.05, out = b.x < -half || b.x > api.W + half;
+            if ((b.u < 0 && b.x < -half - 20) || (b.u > 0 && b.x > api.W + half + 20) || (still && out)) {
+              if (boos.length > cfg.count) { boos.splice(i, 1); i--; continue; }
+              spawn(b, still);
+              continue;
+            }
+
+            b.anim += dt * 7 * cfg.flap;
+            const f = FRAMES[b.kind][Math.floor(b.anim) % 2];
+            ctx.globalAlpha = cfg.opacity * b.a;
+            ctx.drawImage(b.face < 0 ? f.left : f.right, Math.round(b.x - half), Math.round(y - half), size, size);
+          }
+        },
+      };
+    },
+  });
+})();
+</script>
+</body>
+</html>
